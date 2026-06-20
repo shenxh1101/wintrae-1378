@@ -1,5 +1,6 @@
 export type UseUnit = "g" | "ml" | "个";
 export type PurchaseUnit = "g" | "kg" | "ml" | "L" | "个";
+export type UnitCategory = "weight" | "volume" | "count";
 
 export interface Ingredient {
   id: string;
@@ -9,6 +10,8 @@ export interface Ingredient {
   purchasePrice: number;
   lossRate: number;
   useUnit: UseUnit;
+  unitCategory: UnitCategory;
+  conversionFactor: number;
   createdAt: string;
 }
 
@@ -45,6 +48,9 @@ export interface PricingPlan {
   platformFeeRate: number;
   packagingFee: number;
   couponAmount: number;
+  couponMerchantShare: number;
+  deliverySubsidy: number;
+  serviceFee: number;
 }
 
 export interface PricingGroup {
@@ -54,6 +60,13 @@ export interface PricingGroup {
 }
 
 export type PricingChannel = keyof PricingGroup;
+
+export interface PricingTemplate {
+  id: string;
+  name: string;
+  pricing: PricingGroup;
+  createdAt: string;
+}
 
 export interface Plan {
   id: string;
@@ -105,19 +118,41 @@ export interface ComboCostDetail {
 export interface PriceAnalysis {
   suggestedPrice: number;
   platformTakeHome: number;
+  merchantNetIncome: number;
   profit: number;
   profitRate: number;
+  targetGrossMarginRate: number;
   costRatio: number;
   comboCost: number;
   packagingFee: number;
   platformFee: number;
   couponAmount: number;
+  couponMerchantPortion: number;
+  couponPlatformPortion: number;
+  deliverySubsidy: number;
+  serviceFee: number;
 }
 
 export interface PricingAnalysisGroup {
   dineIn: PriceAnalysis;
   selfDelivery: PriceAnalysis;
   platformDelivery: PriceAnalysis;
+}
+
+export interface MatrixCell {
+  grossMarginRate: number;
+  platformFeeRate: number;
+  couponAmount: number;
+  suggestedPrice: number;
+  profit: number;
+  profitRate: number;
+}
+
+export interface SensitivityMatrix {
+  grossMarginRates: number[];
+  platformFeeRates: number[];
+  couponAmounts: number[];
+  rows: MatrixCell[][];
 }
 
 export type TabKey =

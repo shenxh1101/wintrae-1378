@@ -11,6 +11,7 @@ import type {
   PricingChannel,
   PlanFilterField,
   PricingPlan,
+  PricingTemplate,
 } from "@/types";
 import { genId } from "@/utils/calculator";
 import {
@@ -18,14 +19,144 @@ import {
   loadPlans,
   deletePlan,
   searchPlans,
+  savePricingTemplates,
+  loadPricingTemplates,
 } from "@/utils/storage";
-import type { PurchaseUnit, UseUnit } from "@/types";
+import type { PurchaseUnit, UseUnit, UnitCategory } from "@/types";
+import { getUnitCategory } from "@/utils/calculator";
 
 const defaultPricingGroup: PricingGroup = {
-  dineIn: { grossMarginRate: 55, platformFeeRate: 0, packagingFee: 0, couponAmount: 0 },
-  selfDelivery: { grossMarginRate: 50, platformFeeRate: 5, packagingFee: 1.5, couponAmount: 0 },
-  platformDelivery: { grossMarginRate: 45, platformFeeRate: 22, packagingFee: 2, couponAmount: 3 },
+  dineIn: {
+    grossMarginRate: 55,
+    platformFeeRate: 0,
+    packagingFee: 0,
+    couponAmount: 0,
+    couponMerchantShare: 100,
+    deliverySubsidy: 0,
+    serviceFee: 0,
+  },
+  selfDelivery: {
+    grossMarginRate: 50,
+    platformFeeRate: 5,
+    packagingFee: 1.5,
+    couponAmount: 0,
+    couponMerchantShare: 100,
+    deliverySubsidy: 2,
+    serviceFee: 0,
+  },
+  platformDelivery: {
+    grossMarginRate: 45,
+    platformFeeRate: 22,
+    packagingFee: 2,
+    couponAmount: 3,
+    couponMerchantShare: 50,
+    deliverySubsidy: 0,
+    serviceFee: 0.5,
+  },
 };
+
+const defaultPricingTemplates: PricingTemplate[] = [
+  {
+    id: "tpl_default",
+    name: "标准餐饮通用模板",
+    pricing: defaultPricingGroup,
+    createdAt: new Date().toISOString(),
+  },
+];
+
+const categoryForUnit = (u: PurchaseUnit | UseUnit): UnitCategory => getUnitCategory(u);
+
+const sampleIngredients: Ingredient[] = [
+  {
+    id: "ing_1", name: "鸡胸肉",
+    purchaseQty: 500, purchaseUnit: "g", purchasePrice: 18,
+    lossRate: 5, useUnit: "g",
+    unitCategory: "weight", conversionFactor: 1,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: "ing_2", name: "大米",
+    purchaseQty: 5, purchaseUnit: "kg", purchasePrice: 35,
+    lossRate: 0, useUnit: "g",
+    unitCategory: "weight", conversionFactor: 1,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: "ing_3", name: "鸡蛋",
+    purchaseQty: 30, purchaseUnit: "个", purchasePrice: 36,
+    lossRate: 2, useUnit: "个",
+    unitCategory: "count", conversionFactor: 1,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: "ing_4", name: "西兰花",
+    purchaseQty: 500, purchaseUnit: "g", purchasePrice: 6,
+    lossRate: 15, useUnit: "g",
+    unitCategory: "weight", conversionFactor: 1,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: "ing_5", name: "胡萝卜",
+    purchaseQty: 500, purchaseUnit: "g", purchasePrice: 3,
+    lossRate: 10, useUnit: "g",
+    unitCategory: "weight", conversionFactor: 1,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: "ing_6", name: "食用油",
+    purchaseQty: 5, purchaseUnit: "L", purchasePrice: 70,
+    lossRate: 0, useUnit: "ml",
+    unitCategory: "volume", conversionFactor: 0.92,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: "ing_7", name: "生抽",
+    purchaseQty: 500, purchaseUnit: "ml", purchasePrice: 12,
+    lossRate: 0, useUnit: "ml",
+    unitCategory: "volume", conversionFactor: 1.15,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: "ing_8", name: "米饭盒",
+    purchaseQty: 1, purchaseUnit: "个", purchasePrice: 0.5,
+    lossRate: 0, useUnit: "个",
+    unitCategory: "count", conversionFactor: 1,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: "ing_9", name: "蜂蜜",
+    purchaseQty: 1, purchaseUnit: "L", purchasePrice: 80,
+    lossRate: 0, useUnit: "g",
+    unitCategory: "volume", conversionFactor: 1.42,
+    createdAt: new Date().toISOString(),
+  },
+];
+
+const sampleDishes: Dish[] = [
+  { id: "dish_1", name: "香煎鸡胸肉", description: "低脂高蛋白主食", createdAt: new Date().toISOString() },
+  { id: "dish_2", name: "白米饭", description: "东北大米蒸制", createdAt: new Date().toISOString() },
+  { id: "dish_3", name: "时蔬拼盘", description: "西兰花胡萝卜", createdAt: new Date().toISOString() },
+];
+
+const sampleDishIngredients: DishIngredient[] = [
+  { id: "di_1", dishId: "dish_1", ingredientId: "ing_1", quantity: 150 },
+  { id: "di_2", dishId: "dish_1", ingredientId: "ing_6", quantity: 10 },
+  { id: "di_3", dishId: "dish_1", ingredientId: "ing_7", quantity: 8 },
+  { id: "di_4", dishId: "dish_2", ingredientId: "ing_2", quantity: 200 },
+  { id: "di_5", dishId: "dish_3", ingredientId: "ing_4", quantity: 100 },
+  { id: "di_6", dishId: "dish_3", ingredientId: "ing_5", quantity: 50 },
+  { id: "di_7", dishId: "dish_3", ingredientId: "ing_6", quantity: 5 },
+];
+
+const sampleCombos: Combo[] = [
+  { id: "combo_1", name: "减脂鸡胸套餐", description: "健身首选，健康低卡", createdAt: new Date().toISOString() },
+];
+
+const sampleComboDishes: ComboDish[] = [
+  { id: "cd_1", comboId: "combo_1", dishId: "dish_1", portions: 1 },
+  { id: "cd_2", comboId: "combo_1", dishId: "dish_2", portions: 1 },
+  { id: "cd_3", comboId: "combo_1", dishId: "dish_3", portions: 1 },
+];
 
 interface AppState {
   activeTab: TabKey;
@@ -35,6 +166,7 @@ interface AppState {
   combos: Combo[];
   comboDishes: ComboDish[];
   pricing: PricingGroup;
+  pricingTemplates: PricingTemplate[];
   selectedDishId: string | null;
   selectedComboId: string | null;
   savedPlans: Plan[];
@@ -65,6 +197,10 @@ interface AppState {
   updateComboDish: (id: string, portions: number) => void;
   removeComboDish: (id: string) => void;
   setPricing: (channel: PricingChannel, partial: Partial<PricingPlan>) => void;
+  applyPricingGroup: (group: PricingGroup) => void;
+  savePricingTemplate: (name: string) => PricingTemplate;
+  loadPricingTemplate: (id: string) => void;
+  deletePricingTemplate: (id: string) => void;
   saveCurrentPlan: (name: string, keywords: string, asNewVersion?: boolean) => Plan;
   loadPlan: (plan: Plan) => void;
   deleteSavedPlan: (id: string) => void;
@@ -74,43 +210,6 @@ interface AppState {
   doSearchPlans: () => void;
 }
 
-const sampleIngredients: Ingredient[] = [
-  { id: "ing_1", name: "鸡胸肉", purchaseQty: 500, purchaseUnit: "g" as PurchaseUnit, purchasePrice: 18, lossRate: 5, useUnit: "g" as UseUnit, createdAt: new Date().toISOString() },
-  { id: "ing_2", name: "大米", purchaseQty: 5, purchaseUnit: "kg" as PurchaseUnit, purchasePrice: 35, lossRate: 0, useUnit: "g" as UseUnit, createdAt: new Date().toISOString() },
-  { id: "ing_3", name: "鸡蛋", purchaseQty: 30, purchaseUnit: "个" as PurchaseUnit, purchasePrice: 36, lossRate: 2, useUnit: "个" as UseUnit, createdAt: new Date().toISOString() },
-  { id: "ing_4", name: "西兰花", purchaseQty: 500, purchaseUnit: "g" as PurchaseUnit, purchasePrice: 6, lossRate: 15, useUnit: "g" as UseUnit, createdAt: new Date().toISOString() },
-  { id: "ing_5", name: "胡萝卜", purchaseQty: 500, purchaseUnit: "g" as PurchaseUnit, purchasePrice: 3, lossRate: 10, useUnit: "g" as UseUnit, createdAt: new Date().toISOString() },
-  { id: "ing_6", name: "食用油", purchaseQty: 5, purchaseUnit: "L" as PurchaseUnit, purchasePrice: 70, lossRate: 0, useUnit: "ml" as UseUnit, createdAt: new Date().toISOString() },
-  { id: "ing_7", name: "生抽", purchaseQty: 500, purchaseUnit: "ml" as PurchaseUnit, purchasePrice: 12, lossRate: 0, useUnit: "ml" as UseUnit, createdAt: new Date().toISOString() },
-  { id: "ing_8", name: "米饭盒", purchaseQty: 1, purchaseUnit: "个" as PurchaseUnit, purchasePrice: 0.5, lossRate: 0, useUnit: "个" as UseUnit, createdAt: new Date().toISOString() },
-];
-
-const sampleDishes: Dish[] = [
-  { id: "dish_1", name: "香煎鸡胸肉", description: "低脂高蛋白主食", createdAt: new Date().toISOString() },
-  { id: "dish_2", name: "白米饭", description: "东北大米蒸制", createdAt: new Date().toISOString() },
-  { id: "dish_3", name: "时蔬拼盘", description: "西兰花胡萝卜", createdAt: new Date().toISOString() },
-];
-
-const sampleDishIngredients: DishIngredient[] = [
-  { id: "di_1", dishId: "dish_1", ingredientId: "ing_1", quantity: 150 },
-  { id: "di_2", dishId: "dish_1", ingredientId: "ing_6", quantity: 10 },
-  { id: "di_3", dishId: "dish_1", ingredientId: "ing_7", quantity: 8 },
-  { id: "di_4", dishId: "dish_2", ingredientId: "ing_2", quantity: 200 },
-  { id: "di_5", dishId: "dish_3", ingredientId: "ing_4", quantity: 100 },
-  { id: "di_6", dishId: "dish_3", ingredientId: "ing_5", quantity: 50 },
-  { id: "di_7", dishId: "dish_3", ingredientId: "ing_6", quantity: 5 },
-];
-
-const sampleCombos: Combo[] = [
-  { id: "combo_1", name: "减脂鸡胸套餐", description: "健身首选，健康低卡", createdAt: new Date().toISOString() },
-];
-
-const sampleComboDishes: ComboDish[] = [
-  { id: "cd_1", comboId: "combo_1", dishId: "dish_1", portions: 1 },
-  { id: "cd_2", comboId: "combo_1", dishId: "dish_2", portions: 1 },
-  { id: "cd_3", comboId: "combo_1", dishId: "dish_3", portions: 1 },
-];
-
 export const useAppStore = create<AppState>((set, get) => ({
   activeTab: "ingredients",
   ingredients: sampleIngredients,
@@ -119,6 +218,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   combos: sampleCombos,
   comboDishes: sampleComboDishes,
   pricing: defaultPricingGroup,
+  pricingTemplates: loadPricingTemplates().length > 0
+    ? loadPricingTemplates()
+    : (() => { savePricingTemplates(defaultPricingTemplates); return defaultPricingTemplates; })(),
   selectedDishId: sampleDishes[0]?.id ?? null,
   selectedComboId: sampleCombos[0]?.id ?? null,
   savedPlans: [],
@@ -133,7 +235,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((s) => ({
       ingredients: [
         ...s.ingredients,
-        { ...data, id: genId(), createdAt: new Date().toISOString() },
+        {
+          ...data,
+          unitCategory: data.unitCategory ?? categoryForUnit(data.purchaseUnit),
+          conversionFactor: data.conversionFactor ?? 1,
+          id: genId(),
+          createdAt: new Date().toISOString(),
+        },
       ],
     })),
   updateIngredient: (id, data) =>
@@ -253,6 +361,30 @@ export const useAppStore = create<AppState>((set, get) => ({
       },
     })),
 
+  applyPricingGroup: (group) => set({ pricing: group }),
+
+  savePricingTemplate: (name) => {
+    const tpl: PricingTemplate = {
+      id: genId(),
+      name,
+      pricing: JSON.parse(JSON.stringify(get().pricing)),
+      createdAt: new Date().toISOString(),
+    };
+    const templates = savePricingTemplates([...get().pricingTemplates, tpl]);
+    set({ pricingTemplates: templates });
+    return tpl;
+  },
+
+  loadPricingTemplate: (id) => {
+    const tpl = get().pricingTemplates.find((t) => t.id === id);
+    if (tpl) set({ pricing: JSON.parse(JSON.stringify(tpl.pricing)) });
+  },
+
+  deletePricingTemplate: (id) => {
+    const templates = savePricingTemplates(get().pricingTemplates.filter((t) => t.id !== id));
+    set({ pricingTemplates: templates });
+  },
+
   saveCurrentPlan: (name, keywords, asNewVersion = false) => {
     const s = get();
     const shouldNew = asNewVersion || !s.loadedPlanId;
@@ -285,7 +417,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   loadPlan: (plan) =>
     set({
-      ingredients: plan.ingredients,
+      ingredients: plan.ingredients.map((i) => ({
+        ...i,
+        unitCategory: i.unitCategory ?? categoryForUnit(i.purchaseUnit),
+        conversionFactor: i.conversionFactor ?? 1,
+      })),
       dishes: plan.dishes,
       dishIngredients: plan.dishIngredients,
       combos: plan.combos,

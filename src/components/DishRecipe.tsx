@@ -6,7 +6,10 @@ import {
   calcDishCost,
   buildPurchaseSpecText,
   formatNumber,
+  calcEffectiveUnitPrice,
+  getUnitCategory,
 } from "@/utils/calculator";
+import type { UnitCategory } from "@/types";
 
 export default function DishRecipe() {
   const {
@@ -285,18 +288,27 @@ export default function DishRecipe() {
 
                   <div className="flex gap-2 mb-4 p-3 bg-cream-50 rounded-xl flex-wrap">
                     <select
-                      className="input flex-1 min-w-[180px]"
+                      className="input flex-1 min-w-[220px]"
                       value={selectedIngredientId}
                       onChange={(e) => setSelectedIngredientId(e.target.value)}
                     >
                       <option value="">选择食材...</option>
-                      {ingredients.map((ing) => (
-                        <option key={ing.id} value={ing.id}>
-                          {ing.name} ({buildPurchaseSpecText(ing.purchaseQty, ing.purchaseUnit)}
-                          · 损后 {formatCurrency(ing.useUnit === "个" ? ing.purchasePrice / ing.purchaseQty / (1 - ing.lossRate / 100) : 0)}/
-                          {ing.useUnit})
-                        </option>
-                      ))}
+                      {ingredients.map((ing) => {
+                        const effPrice = calcEffectiveUnitPrice(ing);
+                        const cat: UnitCategory = ing.unitCategory ?? getUnitCategory(ing.purchaseUnit);
+                        const catBadge =
+                          cat === "weight" ? "重" :
+                          cat === "volume" ? "体" : "个";
+                        return (
+                          <option key={ing.id} value={ing.id}>
+                            {ing.name}
+                            [{catBadge}]
+                            ({buildPurchaseSpecText(ing.purchaseQty, ing.purchaseUnit)}
+                            · 损后 {formatCurrency(effPrice)}/
+                            {ing.useUnit})
+                          </option>
+                        );
+                      })}
                     </select>
                     <div className="flex items-center gap-2">
                       <input
@@ -314,25 +326,29 @@ export default function DishRecipe() {
                       </span>
                     </div>
                     {selectedIngredient && newQuantity > 0 && (
-                      <div className="text-xs text-gray-500 flex items-center">
-                        ≈{" "}
-                        <span className="text-brand-600 font-semibold ml-1">
-                          {formatCurrency(
-                            (calcDishCost(selectedDish, [
-                              {
-                                id: "_",
-                                dishId: selectedDish.id,
-                                ingredientId: selectedIngredient.id,
-                                quantity: newQuantity,
-                              },
-                            ], ingredients).totalCost)
-                          )}
-                        </span>
+                      <div className="text-xs text-gray-500 flex items-center gap-3 bg-white rounded-lg px-3 py-1.5 shadow-sm">
+                        <div>
+                          单价：
+                          <span className="text-gray-700 font-semibold">
+                            {formatCurrency(calcEffectiveUnitPrice(selectedIngredient))}
+                            /{selectedIngredient.useUnit}
+                          </span>
+                        </div>
+                        <div className="w-px h-4 bg-gray-200" />
+                        <div>
+                          本次用量成本：
+                          <span className="text-brand-600 font-bold text-sm">
+                            {formatCurrency(
+                              calcEffectiveUnitPrice(selectedIngredient) * newQuantity
+                            )}
+                          </span>
+                        </div>
                       </div>
                     )}
                     <button
                       className="btn-primary whitespace-nowrap"
                       onClick={handleAddIngredient}
+                      disabled={!selectedIngredientId || newQuantity <= 0}
                     >
                       <PlusCircle size={16} /> 添加
                     </button>

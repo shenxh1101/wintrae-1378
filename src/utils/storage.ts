@@ -1,6 +1,7 @@
-import type { Plan, PlanFilterField } from "@/types";
+import type { Plan, PlanFilterField, PricingTemplate } from "@/types";
 
 const PLANS_KEY = "restaurant_cost_plans_v2";
+const TEMPLATES_KEY = "restaurant_cost_pricing_templates_v1";
 
 export const loadPlans = (): Plan[] => {
   try {
@@ -68,4 +69,24 @@ export const searchPlans = (keyword: string, field: PlanFilterField = "all"): Pl
         );
     }
   });
+};
+
+export const loadPricingTemplates = (): PricingTemplate[] => {
+  try {
+    const raw = localStorage.getItem(TEMPLATES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+export const savePricingTemplates = (templates: PricingTemplate[]): PricingTemplate[] => {
+  try {
+    localStorage.setItem(TEMPLATES_KEY, JSON.stringify(templates));
+  } catch (e) {
+    console.error("定价模板保存失败", e);
+  }
+  return loadPricingTemplates();
 };
