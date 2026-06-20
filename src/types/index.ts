@@ -141,6 +141,7 @@ export interface VerificationBreakdown {
   label: string;
   value: number;
   formula: string;
+  side: "platform" | "merchant" | "summary";
 }
 
 export interface PriceVerification {
@@ -155,6 +156,13 @@ export interface PriceVerification {
 export interface IngredientPriceAdjustment {
   ingredientId: string;
   deltaPct: number;
+}
+
+export interface PriceAdjustmentScenario {
+  id: string;
+  name: string;
+  adjustments: IngredientPriceAdjustment[];
+  createdAt: string;
 }
 
 export interface PriceAdjustmentImpact {

@@ -223,10 +223,13 @@ export const calcPriceAnalysis = (
 
   const fixedCosts = comboCost + packagingFee + couponMerchantPortion + deliverySubsidy - serviceFee;
   const denominator = 1 - gm - pf;
-  const safeDenominator = denominator > 0.001 ? denominator : 0.001;
 
-  const suggestedPrice =
-    denominator > 0 ? fixedCosts / safeDenominator : Math.max(fixedCosts, 0.01);
+  let suggestedPrice: number;
+  if (denominator > 1e-9) {
+    suggestedPrice = fixedCosts / denominator;
+  } else {
+    suggestedPrice = Math.max(fixedCosts, 0.01);
+  }
 
   const platformFee = suggestedPrice * pf;
   const platformTakeHome = suggestedPrice - platformFee - couponPlatformPortion;
@@ -271,17 +274,17 @@ export const verifyPricing = (
   const couponMerchantPortion = pricing.couponAmount * cmShare;
   const couponPlatformPortion = pricing.couponAmount - couponMerchantPortion;
 
-  const step1 = { step: "S1", label: "① 建议售价", value: suggestedPrice, formula: "用户设置/公式反推" };
-  const step2 = { step: "S2", label: "② 平台抽成", value: suggestedPrice * pf, formula: `建议售价 × ${(pf*100).toFixed(1)}%` };
-  const step3 = { step: "S3", label: "③ 平台承担券", value: couponPlatformPortion, formula: `满减券 × ${(1-cmShare)*100}%（不影响商家利润）` };
-  const step4 = { step: "S4", label: "④ 平台到手", value: suggestedPrice - step2.value - step3.value, formula: "① − ② − ③" };
-  const step5 = { step: "S5", label: "⑤ 包装费", value: pricing.packagingFee, formula: "商家承担" };
-  const step6 = { step: "S6", label: "⑥ 配送补贴", value: pricing.deliverySubsidy, formula: "商家承担" };
-  const step7 = { step: "S7", label: "⑦ 服务费", value: pricing.serviceFee, formula: "固定收入（减去）" };
-  const step8 = { step: "S8", label: "⑧ 商家净收入", value: step4.value - step5.value - step6.value + step7.value, formula: "④ − ⑤ − ⑥ + ⑦" };
-  const step9 = { step: "S9", label: "⑨ 食材成本", value: comboCost, formula: "套餐食材成本" };
-  const step10 = { step: "S10", label: "⑩ 商家承担券", value: couponMerchantPortion, formula: `满减券 × ${(cmShare*100).toFixed(1)}%` };
-  const step11 = { step: "S11", label: "⑪ 最终利润", value: step8.value - step9.value - step10.value, formula: "⑧ − ⑨ − ⑩" };
+  const step1 = { step: "S1", label: "① 建议售价", value: suggestedPrice, formula: "用户实付总金额", side: "summary" as const };
+  const step2 = { step: "S2", label: "② 平台抽成", value: suggestedPrice * pf, formula: `建议售价 × ${(pf*100).toFixed(1)}%`, side: "platform" as const };
+  const step3 = { step: "S3", label: "③ 平台承担券（平台补贴）", value: couponPlatformPortion, formula: `满减券 × ${(1-cmShare)*100}%（仅作为补贴展示，不侵蚀商家利润）`, side: "platform" as const };
+  const step4 = { step: "S4", label: "④ 平台结算给商家", value: suggestedPrice - step2.value - step3.value, formula: "① − ② − ③ （平台侧净流出）", side: "platform" as const };
+  const step5 = { step: "S5", label: "⑤ 包装费", value: pricing.packagingFee, formula: "商家承担", side: "merchant" as const };
+  const step6 = { step: "S6", label: "⑥ 配送补贴", value: pricing.deliverySubsidy, formula: "商家承担", side: "merchant" as const };
+  const step7 = { step: "S7", label: "⑦ 服务费（固定收入）", value: pricing.serviceFee, formula: "商家增收", side: "merchant" as const };
+  const step8 = { step: "S8", label: "⑧ 商家实收现金", value: step4.value - step5.value - step6.value + step7.value, formula: "④ − ⑤ − ⑥ + ⑦", side: "merchant" as const };
+  const step9 = { step: "S9", label: "⑨ 食材成本", value: comboCost, formula: "套餐食材成本", side: "merchant" as const };
+  const step10 = { step: "S10", label: "⑩ 商家承担券", value: couponMerchantPortion, formula: `满减券 × ${(cmShare*100).toFixed(1)}%`, side: "merchant" as const };
+  const step11 = { step: "S11", label: "⑪ 商家最终利润", value: step8.value - step9.value - step10.value, formula: "⑧ − ⑨ − ⑩", side: "summary" as const };
   const reverseRate = step1.value > 0 ? step11.value / step1.value : 0;
   const targetRate = Math.min(Math.max(pricing.grossMarginRate, 0), 99) / 100;
 

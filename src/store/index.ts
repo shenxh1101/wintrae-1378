@@ -13,6 +13,7 @@ import type {
   PricingPlan,
   PricingTemplate,
   IngredientPriceAdjustment,
+  PriceAdjustmentScenario,
 } from "@/types";
 import { genId, applyPriceAdjustments } from "@/utils/calculator";
 import {
@@ -22,6 +23,8 @@ import {
   searchPlans,
   savePricingTemplates,
   loadPricingTemplates,
+  loadPriceAdjScenarios,
+  savePriceAdjScenarios,
   upgradePricingGroup,
 } from "@/utils/storage";
 import type { PurchaseUnit, UseUnit, UnitCategory } from "@/types";
@@ -177,6 +180,8 @@ interface AppState {
   loadedPlanId: string | null;
   loadedPlanVersion: number;
   priceAdjustments: IngredientPriceAdjustment[];
+  priceAdjScenarios: PriceAdjustmentScenario[];
+  activeAdjScenarioId: string | null;
   setActiveTab: (tab: TabKey) => void;
   addIngredient: (data: Omit<Ingredient, "id" | "createdAt">) => void;
   updateIngredient: (id: string, data: Partial<Ingredient>) => void;
@@ -214,6 +219,9 @@ interface AppState {
   setIngredientPriceAdjustment: (ingredientId: string, deltaPct: number) => void;
   resetPriceAdjustments: () => void;
   applyAdjustmentsToIngredients: () => void;
+  savePriceAdjScenario: (name: string) => void;
+  loadPriceAdjScenario: (id: string) => void;
+  deletePriceAdjScenario: (id: string) => void;
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -235,6 +243,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   loadedPlanId: null,
   loadedPlanVersion: 1,
   priceAdjustments: [],
+  priceAdjScenarios: loadPriceAdjScenarios(),
+  activeAdjScenarioId: null,
 
   setActiveTab: (tab) => set({ activeTab: tab }),
 
@@ -464,5 +474,34 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (s.priceAdjustments.length === 0) return;
     const adjusted = applyPriceAdjustments(s.ingredients, s.priceAdjustments);
     set({ ingredients: adjusted, priceAdjustments: [] });
+  },
+  savePriceAdjScenario: (name) => {
+    const s = get();
+    if (s.priceAdjustments.length === 0 || !name.trim()) return;
+    const scenario: PriceAdjustmentScenario = {
+      id: genId(),
+      name: name.trim(),
+      adjustments: [...s.priceAdjustments],
+      createdAt: new Date().toISOString(),
+    };
+    const next = savePriceAdjScenarios([...s.priceAdjScenarios, scenario]);
+    set({ priceAdjScenarios: next, activeAdjScenarioId: scenario.id });
+  },
+  loadPriceAdjScenario: (id) => {
+    const s = get();
+    const scenario = s.priceAdjScenarios.find((p) => p.id === id);
+    if (!scenario) return;
+    set({
+      priceAdjustments: [...scenario.adjustments],
+      activeAdjScenarioId: id,
+    });
+  },
+  deletePriceAdjScenario: (id) => {
+    const s = get();
+    const next = savePriceAdjScenarios(s.priceAdjScenarios.filter((p) => p.id !== id));
+    set({
+      priceAdjScenarios: next,
+      activeAdjScenarioId: s.activeAdjScenarioId === id ? null : s.activeAdjScenarioId,
+    });
   },
 }));

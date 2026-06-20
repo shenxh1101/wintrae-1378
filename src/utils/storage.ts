@@ -8,11 +8,13 @@ import type {
   UnitCategory,
   PurchaseUnit,
   UseUnit,
+  PriceAdjustmentScenario,
 } from "@/types";
 import { getUnitCategory } from "@/utils/calculator";
 
 const PLANS_KEY = "restaurant_cost_plans_v2";
 const TEMPLATES_KEY = "restaurant_cost_pricing_templates_v1";
+const ADJ_SCENARIOS_KEY = "restaurant_cost_price_adj_scenarios_v1";
 const CURRENT_PLAN_VERSION = 3;
 
 const defaultPricingPlan: PricingPlan = {
@@ -219,6 +221,31 @@ export const savePricingTemplates = (templates: PricingTemplate[]): PricingTempl
     console.error("定价模板保存失败", e);
   }
   return loadPricingTemplates();
+};
+
+export const loadPriceAdjScenarios = (): PriceAdjustmentScenario[] => {
+  try {
+    const raw = localStorage.getItem(ADJ_SCENARIOS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (s: PriceAdjustmentScenario) => s && s.id && Array.isArray(s.adjustments)
+    ) as PriceAdjustmentScenario[];
+  } catch {
+    return [];
+  }
+};
+
+export const savePriceAdjScenarios = (
+  scenarios: PriceAdjustmentScenario[]
+): PriceAdjustmentScenario[] => {
+  try {
+    localStorage.setItem(ADJ_SCENARIOS_KEY, JSON.stringify(scenarios));
+  } catch (e) {
+    console.error("调价方案保存失败", e);
+  }
+  return loadPriceAdjScenarios();
 };
 
 export { CURRENT_PLAN_VERSION };

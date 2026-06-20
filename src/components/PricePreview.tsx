@@ -28,6 +28,8 @@ import {
   RotateCcw,
   ArrowRight,
   Check,
+  FolderOpen,
+  Sparkles,
 } from "lucide-react";
 import { useAppStore } from "@/store";
 import {
@@ -111,6 +113,7 @@ export default function PricePreview() {
     dishIngredients,
     comboDishes,
     selectedComboId,
+    setSelectedCombo,
     pricing,
     setPricing,
     applyPricingGroup,
@@ -122,6 +125,11 @@ export default function PricePreview() {
     setIngredientPriceAdjustment,
     resetPriceAdjustments,
     applyAdjustmentsToIngredients,
+    priceAdjScenarios,
+    activeAdjScenarioId,
+    savePriceAdjScenario,
+    loadPriceAdjScenario,
+    deletePriceAdjScenario,
   } = state;
 
   const [view, setView] = useState<ViewMode>("channels");
@@ -129,6 +137,7 @@ export default function PricePreview() {
   const [showSaveTpl, setShowSaveTpl] = useState(false);
   const [matrixCouponIdx, setMatrixCouponIdx] = useState(0);
   const [applyTarget, setApplyTarget] = useState<PricingChannel>("platformDelivery");
+  const [scenarioName, setScenarioName] = useState("");
 
   const selectedCombo = combos.find((c) => c.id === selectedComboId);
 
@@ -601,23 +610,75 @@ export default function PricePreview() {
                         </div>
                       </div>
                     </div>
-                    <div className="p-3 bg-white space-y-1 text-xs">
-                      {v.breakdown.map((b) => (
-                        <div key={b.step} className="flex justify-between py-1 border-b border-gray-50 last:border-b-0">
-                          <div>
-                            <span className="text-gray-700">{b.label}</span>
-                            <span className="text-[10px] text-gray-400 ml-1">[{b.formula}]</span>
+                    <div className="p-3 bg-white space-y-3 text-xs">
+                      <div className="grid grid-cols-3 gap-2">
+                        <div className="bg-gray-50 rounded-lg p-2">
+                          <div className="text-[10px] uppercase tracking-wide text-gray-400 mb-1.5 font-semibold">
+                            🏷️ 汇总 / 基准
                           </div>
-                          <span className={`font-semibold ${b.step === "S11" ? (b.value >= 0 ? "text-forest-600" : "text-red-600") : "text-gray-800"}`}>
-                            {b.step === "S1" || b.value >= 0 ? "" : "−"}
-                            {b.step === "S11" || b.value >= 0
-                              ? formatCurrency(Math.abs(b.value))
-                              : formatCurrency(Math.abs(b.value))}
-                          </span>
+                          <div className="space-y-0.5">
+                            {v.breakdown.filter((b) => b.side === "summary").map((b) => (
+                              <div key={b.step} className="flex justify-between py-1 border-b border-gray-100 last:border-b-0">
+                                <span className="text-gray-700">{b.label.replace(/^[①-⑪]\s/, "")}</span>
+                                <span className={`font-semibold ${b.step === "S11" ? (b.value >= 0 ? "text-forest-600" : "text-red-600") : "text-gray-800"}`}>
+                                  {b.step === "S11" || b.value >= 0 ? "" : "−"}
+                                  {formatCurrency(Math.abs(b.value))}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
                         </div>
-                      ))}
-                      <div className="pt-2 mt-2 border-t border-gray-100 text-[11px] text-gray-500">
-                        建议售价 {formatCurrency(ana.suggestedPrice)} · 商家实收 {formatCurrency(ana.merchantNetIncome)} · 平台抽成 {formatCurrency(ana.platformFee)}
+
+                        <div className="bg-sky-50 rounded-lg p-2">
+                          <div className="text-[10px] uppercase tracking-wide text-sky-500 mb-1.5 font-semibold">
+                            💳 平台侧资金流
+                          </div>
+                          <div className="space-y-0.5">
+                            {v.breakdown.filter((b) => b.side === "platform").map((b) => (
+                              <div key={b.step} className="flex justify-between py-1 border-b border-sky-100 last:border-b-0">
+                                <span className="text-sky-800">{b.label.replace(/^[①-⑪]\s/, "")}</span>
+                                <span className={`font-semibold ${b.value >= 0 ? "text-sky-700" : "text-sky-600"}`}>
+                                  {b.value >= 0 ? "" : "−"}
+                                  {formatCurrency(Math.abs(b.value))}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                          <div className="mt-1.5 pt-1.5 border-t border-sky-100 text-[10px] text-sky-400">
+                            平台承担的券不侵蚀商家利润，仅作平台侧展示
+                          </div>
+                        </div>
+
+                        <div className="bg-emerald-50 rounded-lg p-2">
+                          <div className="text-[10px] uppercase tracking-wide text-emerald-500 mb-1.5 font-semibold">
+                            💰 商家侧资金流
+                          </div>
+                          <div className="space-y-0.5">
+                            {v.breakdown.filter((b) => b.side === "merchant").map((b) => (
+                              <div key={b.step} className="flex justify-between py-1 border-b border-emerald-100 last:border-b-0">
+                                <span className="text-emerald-800">{b.label.replace(/^[①-⑪]\s/, "")}</span>
+                                <span className={`font-semibold ${b.step === "S7" ? "text-forest-600" : "text-emerald-700"}`}>
+                                  {b.step === "S7" ? "" : (b.value >= 0 ? "" : "−")}
+                                  {formatCurrency(Math.abs(b.value))}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="pt-2 mt-1 border-t border-gray-100 text-[11px] text-gray-500 space-y-0.5">
+                        <div>📝 计算说明：</div>
+                        {v.breakdown.map((b) => (
+                          <div key={b.step} className="flex items-start gap-1 pl-1">
+                            <span className="text-gray-400 shrink-0">{b.step}</span>
+                            <span className="text-gray-600">{b.formula}</span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="pt-2 mt-1 border-t border-gray-100 text-[11px] text-gray-500">
+                        建议售价 {formatCurrency(ana.suggestedPrice)} · 商家实收 {formatCurrency(ana.merchantNetIncome)} · 平台抽成 {formatCurrency(ana.platformFee)} · 固定服务费 {formatCurrency(ana.serviceFee || 0)}
                       </div>
                     </div>
                   </div>
@@ -637,10 +698,79 @@ export default function PricePreview() {
                   <Gauge size={18} className="text-brand-500" /> 食材成本波动模拟
                 </h3>
                 <p className="text-xs text-gray-500">
-                  临时模拟食材涨/跌价，预览对菜品、套餐、三渠道售价的影响，确认后再覆盖原价
+                  临时模拟食材涨/跌价，预览对当前选中套餐的菜品、成本、三渠道售价影响，确认后再覆盖原价
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-gray-500">查看套餐：</span>
+                  <select
+                    className="input py-1.5 text-sm min-w-[140px]"
+                    value={selectedComboId ?? ""}
+                    onChange={(e) => e.target.value && setSelectedCombo(e.target.value)}
+                  >
+                    {combos.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="h-6 w-px bg-gray-200 mx-1" />
+
+                <div className="flex items-center gap-2">
+                  <Sparkles size={13} className="text-amber-500" />
+                  <span className="text-xs text-gray-500">调价方案：</span>
+                  <select
+                    className="input py-1.5 text-sm min-w-[160px]"
+                    value={activeAdjScenarioId ?? ""}
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        loadPriceAdjScenario(e.target.value);
+                      } else {
+                        resetPriceAdjustments();
+                      }
+                    }}
+                  >
+                    <option value="">-- 选择已保存方案 --</option>
+                    {priceAdjScenarios.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}（{p.adjustments.length}项食材）
+                      </option>
+                    ))}
+                  </select>
+                  {activeAdjScenarioId && (
+                    <button
+                      className="btn-ghost !px-2 !py-1.5"
+                      title="删除该方案"
+                      onClick={() => deletePriceAdjScenario(activeAdjScenarioId)}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    className="input py-1.5 text-sm w-40"
+                    placeholder="方案名称，如：鸡胸涨10%米降5%"
+                    value={scenarioName}
+                    onChange={(e) => setScenarioName(e.target.value)}
+                  />
+                  <button
+                    className="btn-primary !py-1.5"
+                    disabled={!scenarioName.trim() || priceAdjustments.length === 0}
+                    onClick={() => {
+                      savePriceAdjScenario(scenarioName);
+                      setScenarioName("");
+                    }}
+                  >
+                    <Save size={13} /> 保存为方案
+                  </button>
+                </div>
+
+                <div className="h-6 w-px bg-gray-200 mx-1" />
+
                 <button
                   className="btn-ghost"
                   onClick={resetPriceAdjustments}
@@ -721,30 +851,36 @@ export default function PricePreview() {
               </div>
 
               <div className="col-span-7 space-y-4">
+                {(() => {
+                  const currentComboImpact = adjustmentImpact.combos.find(
+                    (c) => c.comboId === selectedComboId
+                  );
+                  return (
+                    <>
                 <div className="grid grid-cols-3 gap-2">
                   <div className="p-3 rounded-xl bg-cream-50">
                     <div className="text-[11px] text-gray-500">食材调价项</div>
                     <div className="text-lg font-bold text-gray-800 mt-0.5">{priceAdjustments.length}项</div>
                   </div>
                   <div className="p-3 rounded-xl bg-amber-50">
-                    <div className="text-[11px] text-gray-500">套餐成本变化</div>
+                    <div className="text-[11px] text-gray-500">套餐成本变化（{selectedCombo?.name ?? "未选套餐"}）</div>
                     <div className={`text-lg font-bold mt-0.5 ${
-                      adjustmentImpact.combos[0]?.delta > 0
+                      (currentComboImpact?.delta ?? 0) > 0
                         ? "text-red-600"
-                        : adjustmentImpact.combos[0]?.delta < 0
+                        : (currentComboImpact?.delta ?? 0) < 0
                         ? "text-forest-600"
                         : "text-gray-800"
                     }`}>
-                      {adjustmentImpact.combos[0]?.delta
-                        ? `${adjustmentImpact.combos[0].delta > 0 ? "+" : ""}${formatCurrency(
-                            adjustmentImpact.combos[0].delta
+                      {(currentComboImpact?.delta ?? 0) !== 0
+                        ? `${(currentComboImpact?.delta ?? 0) > 0 ? "+" : ""}${formatCurrency(
+                            currentComboImpact?.delta ?? 0
                           )}`
                         : "¥0.00"}
                     </div>
                     <div className="text-[11px] text-gray-400">
-                      {formatCurrency(adjustmentImpact.combos[0]?.originalCost ?? 0)}
+                      {formatCurrency(currentComboImpact?.originalCost ?? 0)}
                       <ArrowRight size={10} className="inline mx-0.5" />
-                      {formatCurrency(adjustmentImpact.combos[0]?.adjustedCost ?? 0)}
+                      {formatCurrency(currentComboImpact?.adjustedCost ?? 0)}
                     </div>
                   </div>
                   <div className="p-3 rounded-xl bg-brand-50">
@@ -757,7 +893,7 @@ export default function PricePreview() {
 
                 <div className="rounded-xl border border-gray-100 overflow-hidden">
                   <div className="px-4 py-2.5 bg-gray-50 border-b border-gray-100 text-xs font-semibold text-gray-700 flex items-center gap-2">
-                    <TrendingUp size={13} className="text-brand-500" /> 菜品 & 套餐成本变化
+                    <TrendingUp size={13} className="text-brand-500" /> 菜品 & 套餐成本变化（{selectedCombo?.name}）
                   </div>
                   <div className="divide-y divide-gray-50 max-h-[260px] overflow-y-auto">
                     {adjustmentImpact.dishes
@@ -783,18 +919,33 @@ export default function PricePreview() {
                         先在左侧调整食材价格，这里会实时显示影响
                       </div>
                     )}
+                    {currentComboImpact && Math.abs(currentComboImpact.delta) > 0.0005 && (
+                      <div className="px-4 py-2.5 bg-cream-50 border-t border-amber-100 flex items-center justify-between">
+                        <span className="text-sm font-bold text-gray-700">套餐合计 · {currentComboImpact.comboName}</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-gray-500">{formatCurrency(currentComboImpact.originalCost)}</span>
+                          <ArrowRight size={11} className="text-gray-400" />
+                          <span className="text-sm font-bold">{formatCurrency(currentComboImpact.adjustedCost)}</span>
+                          <span className={`text-sm font-bold ${
+                            currentComboImpact.delta > 0 ? "text-red-600" : "text-forest-600"
+                          }`}>
+                            {currentComboImpact.delta > 0 ? "+" : ""}
+                            {formatCurrency(currentComboImpact.delta)}
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 
                 <div className="rounded-xl border border-gray-100 overflow-hidden">
                   <div className="px-4 py-2.5 bg-gray-50 border-b border-gray-100 text-xs font-semibold text-gray-700 flex items-center gap-2">
-                    <Calculator size={13} className="text-brand-500" /> 三渠道建议售价变化
+                    <Calculator size={13} className="text-brand-500" /> 三渠道建议售价变化（{selectedCombo?.name}）
                   </div>
                   <div className="grid grid-cols-3 divide-x divide-gray-100">
                     {channels.map((ch) => {
-                      const cbi = adjustmentImpact.combos[0];
-                      const orig = cbi?.originalPriceByChannel[ch.key];
-                      const adj = cbi?.adjustedPriceByChannel[ch.key];
+                      const orig = currentComboImpact?.originalPriceByChannel[ch.key];
+                      const adj = currentComboImpact?.adjustedPriceByChannel[ch.key];
                       const diff = (adj?.suggestedPrice ?? 0) - (orig?.suggestedPrice ?? 0);
                       return (
                         <div key={ch.key} className={`px-4 py-3 ${ch.bg}`}>
@@ -806,6 +957,13 @@ export default function PricePreview() {
                             <ArrowRight size={11} className="text-gray-400" />
                             <span className="text-xl font-bold font-serif text-gray-800">
                               {formatCurrency(adj?.suggestedPrice ?? 0)}
+                            </span>
+                          </div>
+                          <div className="flex items-baseline gap-2 mt-0.5">
+                            <span className="text-[10px] text-gray-400">校验</span>
+                            <span className="text-[10px] text-gray-600">{adj?.verifiedProfitRate ? formatPercent(adj.verifiedProfitRate) : "--"}</span>
+                            <span className={`text-[10px] ${adj?.verificationPassed ? "text-forest-600" : "text-amber-600"}`}>
+                              {adj?.verificationPassed ? "✅" : "⚠"}
                             </span>
                           </div>
                           <div className={`text-xs font-bold mt-0.5 ${
@@ -824,6 +982,9 @@ export default function PricePreview() {
                     })}
                   </div>
                 </div>
+                    </>
+                  );
+                })()}
               </div>
             </div>
           </div>

@@ -179,11 +179,11 @@ export default function ExportCenter() {
           `  · ${ing.name}：${formatCurrency(ing.purchasePrice)} → ${formatCurrency(newPrice)}（${a.deltaPct > 0 ? "+" : ""}${a.deltaPct}%）`
         );
       });
-      if (adjustmentImpact.combos[0]) {
-        const cb = adjustmentImpact.combos[0];
+      const currentComboImpact = adjustmentImpact.combos.find((c) => c.comboId === selectedComboId);
+      if (currentComboImpact) {
         lines.push("");
         lines.push(
-          `  ▶ 套餐成本变化：${formatCurrency(cb.originalCost)} → ${formatCurrency(cb.adjustedCost)}（${cb.delta > 0 ? "+" : ""}${formatCurrency(cb.delta)}）`
+          `  ▶ 当前套餐【${currentComboImpact.comboName}】成本变化：${formatCurrency(currentComboImpact.originalCost)} → ${formatCurrency(currentComboImpact.adjustedCost)}（${currentComboImpact.delta > 0 ? "+" : ""}${formatCurrency(currentComboImpact.delta)}）`
         );
       }
       lines.push("");
@@ -293,6 +293,8 @@ export default function ExportCenter() {
     const printWindow = window.open("", "_blank");
     if (!printWindow) return;
 
+    const currentComboImpact = adjustmentImpact.combos.find((c) => c.comboId === selectedComboId);
+
     const currentPlanName = loadedPlan
       ? `${loadedPlan.name}${loadedPlan.keywords ? `（关键词：${loadedPlan.keywords}）` : ""} · v${loadedPlan.version}`
       : "当前临时方案（未保存）";
@@ -313,11 +315,11 @@ export default function ExportCenter() {
               })
               .join("")}
             ${
-              adjustmentImpact.combos[0]
+              currentComboImpact
                 ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid #eee;font-weight:bold;">
-                    套餐成本：${formatCurrency(adjustmentImpact.combos[0].originalCost)} →
-                    ${formatCurrency(adjustmentImpact.combos[0].adjustedCost)}
-                    （差额 <span style="color:${adjustmentImpact.combos[0].delta > 0 ? "#d63031" : "#00b894"}">${adjustmentImpact.combos[0].delta > 0 ? "+" : ""}${formatCurrency(adjustmentImpact.combos[0].delta)}</span>）
+                    套餐【${currentComboImpact.comboName}】成本：${formatCurrency(currentComboImpact.originalCost)} →
+                    ${formatCurrency(currentComboImpact.adjustedCost)}
+                    （差额 <span style="color:${currentComboImpact.delta > 0 ? "#d63031" : "#00b894"}">${currentComboImpact.delta > 0 ? "+" : ""}${formatCurrency(currentComboImpact.delta)}</span>）
                   </div>`
                 : ""
             }
