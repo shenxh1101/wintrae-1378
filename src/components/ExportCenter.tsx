@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   Download,
   Copy,
@@ -16,6 +16,10 @@ import {
   ChefHat,
   Carrot,
   Tag,
+  ScanSearch,
+  Gauge,
+  TrendingUp,
+  ArrowRight,
 } from "lucide-react";
 import { useAppStore } from "@/store";
 import {
@@ -28,6 +32,8 @@ import {
   exportIngredientsCsv,
   exportDishesCsv,
   exportCombosCsv,
+  verifyPricing,
+  calcAdjustmentImpact,
 } from "@/utils/calculator";
 import type { PlanFilterField, PricingGroup, PricingChannel } from "@/types";
 
@@ -43,6 +49,12 @@ const channelNames: Record<PricingChannel, string> = {
   dineIn: "堂食",
   selfDelivery: "自营外卖",
   platformDelivery: "平台外卖",
+};
+
+const channelSub: Record<PricingChannel, string> = {
+  dineIn: "到店消费",
+  selfDelivery: "自配送/小程序",
+  platformDelivery: "美团/饿了么",
 };
 
 export default function ExportCenter() {
@@ -67,6 +79,7 @@ export default function ExportCenter() {
     deleteSavedPlan,
     refreshPlans,
     doSearchPlans,
+    priceAdjustments,
   } = state;
 
   const [planName, setPlanName] = useState("");
@@ -86,6 +99,34 @@ export default function ExportCenter() {
     ? calcAllPricingAnalyses(comboCostDetail.totalCost, pricing)
     : null;
 
+  const loadedPlan = useMemo(
+    () => savedPlans.find((p) => p.id === loadedPlanId),
+    [savedPlans, loadedPlanId]
+  );
+
+  const adjustmentImpact = useMemo(
+    () =>
+      calcAdjustmentImpact(
+        ingredients,
+        dishes,
+        dishIngredients,
+        combos,
+        comboDishes,
+        pricing,
+        priceAdjustments
+      ),
+    [ingredients, dishes, dishIngredients, combos, comboDishes, pricing, priceAdjustments]
+  );
+
+  const verificationMap = useMemo(() => {
+    if (!comboCostDetail || !analyses) return null;
+    const result = new Map<PricingChannel, ReturnType<typeof verifyPricing>>();
+    (Object.keys(pricing) as PricingChannel[]).forEach((ch) => {
+      result.set(ch, verifyPricing(comboCostDetail.totalCost, pricing[ch], analyses[ch]));
+    });
+    return result;
+  }, [comboCostDetail, pricing, analyses]);
+
   const handleSave = (asNew: boolean) => {
     if (!planName.trim()) {
       alert("请输入方案名称");
@@ -102,14 +143,66 @@ export default function ExportCenter() {
     lines.push("             🍽️  餐 饮 套 餐 报 价 单");
     lines.push("═══════════════════════════════════════════════");
     lines.push(`生成时间：${new Date().toLocaleString("zh-CN")}`);
+    if (loadedPlan) {
+      lines.push(`方案：${loadedPlan.name}${loadedPlan.keywords ? `（关键词：${loadedPlan.keywords}）` : ""} · v${loadedPlan.version}`);
+    } else {
+      lines.push("方案：当前临时方案（未保存）");
+    }
     lines.push("");
+
+    lines.push("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+    lines.push("📊 定价关键参数");
+    lines.push("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+    (Object.keys(pricing) as PricingChannel[]).forEach((ch) => {
+      const plan = pricing[ch];
+      lines.push(
+        `【${channelNames[ch]} - ${channelSub[ch]}】`
+      );
+      lines.push(
+        `  毛利率 ${plan.grossMarginRate}% ｜ 抽成 ${plan.platformFeeRate}% ｜ 包装 ${formatCurrency(plan.packagingFee)} ｜ 券 ${formatCurrency(plan.couponAmount)}`
+      );
+      lines.push(
+        `  券商家承担 ${plan.couponMerchantShare}% ｜ 配送补贴 ${formatCurrency(plan.deliverySubsidy)} ｜ 服务费 ${formatCurrency(plan.serviceFee)}`
+      );
+    });
+    lines.push("");
+
+    if (priceAdjustments.length > 0) {
+      lines.push("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+      lines.push("📈 本次食材调价模拟（未应用原价）");
+      lines.push("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+      priceAdjustments.forEach((a) => {
+        const ing = ingredients.find((i) => i.id === a.ingredientId);
+        if (!ing) return;
+        const newPrice = ing.purchasePrice * (1 + a.deltaPct / 100);
+        lines.push(
+          `  · ${ing.name}：${formatCurrency(ing.purchasePrice)} → ${formatCurrency(newPrice)}（${a.deltaPct > 0 ? "+" : ""}${a.deltaPct}%）`
+        );
+      });
+      if (adjustmentImpact.combos[0]) {
+        const cb = adjustmentImpact.combos[0];
+        lines.push("");
+        lines.push(
+          `  ▶ 套餐成本变化：${formatCurrency(cb.originalCost)} → ${formatCurrency(cb.adjustedCost)}（${cb.delta > 0 ? "+" : ""}${formatCurrency(cb.delta)}）`
+        );
+      }
+      lines.push("");
+    }
 
     combos.forEach((combo) => {
       const cost = calcComboCost(combo, comboDishes, dishCostMap);
       const anas = calcAllPricingAnalyses(cost.totalCost, pricing as PricingGroup);
-      lines.push(`套餐：${combo.name}${combo.description ? `  —  ${combo.description}` : ""}`);
+      const cb = adjustmentImpact.combos.find((c) => c.comboId === combo.id);
+      lines.push("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+      lines.push(`🍱 套餐：${combo.name}${combo.description ? `  —  ${combo.description}` : ""}`);
+      lines.push("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
       lines.push(`  · 套餐食材成本：${formatCurrency(cost.totalCost)}`);
       lines.push(`  · 总份数：${cost.totalPortions}份（单份平均 ${formatCurrency(cost.avgCostPerPortion)}）`);
+      if (cb && Math.abs(cb.delta) > 0.001) {
+        lines.push(
+          `  · 调价后成本：${formatCurrency(cb.adjustedCost)}（差额 ${cb.delta > 0 ? "+" : ""}${formatCurrency(cb.delta)}）`
+        );
+      }
       lines.push("");
       lines.push("  ── 套餐菜品 ──");
       cost.dishes.forEach((d, i) => {
@@ -118,21 +211,47 @@ export default function ExportCenter() {
         );
       });
       lines.push("");
-      lines.push("  ── 三渠道报价 ──");
+      lines.push("  ── 三渠道报价（利润率已与目标毛利率对齐） ──");
       (Object.keys(anas) as PricingChannel[]).forEach((ch) => {
         const plan = (pricing as PricingGroup)[ch];
         const a = anas[ch];
+        const v = verificationMap?.get(ch);
+        const cbAdj = cb?.adjustedPriceByChannel[ch];
+        const priceDiff = cbAdj ? cbAdj.suggestedPrice - a.suggestedPrice : 0;
         lines.push(
-          `  【${channelNames[ch]}】 毛利${plan.grossMarginRate}% / 抽成${plan.platformFeeRate}% / 包装${formatCurrency(plan.packagingFee)} / 券${formatCurrency(plan.couponAmount)}`
+          `  【${channelNames[ch]}】`
         );
         lines.push(
-          `     建议售价 ${formatCurrency(a.suggestedPrice)}  到手 ${formatCurrency(a.platformTakeHome)}  利润 ${formatCurrency(a.profit)} (${formatPercent(a.profitRate)})`
+          `     建议售价 ${formatCurrency(a.suggestedPrice)}${cbAdj && Math.abs(priceDiff) > 0.005 ? `（调价后 ${formatCurrency(cbAdj.suggestedPrice)}，${priceDiff > 0 ? "加价 " : "让利 "}${formatCurrency(Math.abs(priceDiff))}）` : ""}`
+        );
+        lines.push(
+          `     平台到手 ${formatCurrency(a.platformTakeHome)} ｜ 商家实收 ${formatCurrency(a.merchantNetIncome)} ｜ 利润 ${formatCurrency(a.profit)}`
+        );
+        lines.push(
+          `     目标毛利率 ${formatPercent(a.targetGrossMarginRate)}｜ 校验利润率 ${v ? formatPercent(v.reverseRate) : formatPercent(a.verifiedProfitRate ?? a.profitRate)}｜ ${v ? (v.passed ? "✅ 校验通过" : "⚠ 校验失败") : ""}`
         );
       });
       lines.push("");
       lines.push("───────────────────────────────────────────────");
       lines.push("");
     });
+
+    if (verificationMap) {
+      lines.push("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+      lines.push("🔍 定价闭环校验（建议售价反算最终利润）");
+      lines.push("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+      (Object.keys(pricing) as PricingChannel[]).forEach((ch) => {
+        const v = verificationMap.get(ch)!;
+        lines.push(
+          `【${channelNames[ch]}】${v.passed ? " ✅ 通过" : " ⚠ 失败"}`
+        );
+        lines.push(`  目标毛利率 ${formatPercent(v.targetRate)}｜ 反算利润率 ${formatPercent(v.reverseRate)}｜ 差异 ${(v.delta * 100).toFixed(3)}pp`);
+        v.breakdown.forEach((b) => {
+          lines.push(`  ${b.label} = ${formatCurrency(b.value)}  [${b.formula}]`);
+        });
+        lines.push("");
+      });
+    }
 
     lines.push("【菜品成本明细汇总】");
     dishes.forEach((dish) => {
@@ -146,6 +265,8 @@ export default function ExportCenter() {
     });
 
     lines.push("");
+    lines.push("═══════════════════════════════════════════════");
+    lines.push("注：报价已按「利润率 = 设置的毛利率目标」严格对齐；平台承担的优惠券不会侵蚀商家利润。");
     lines.push("═══════════════════════════════════════════════");
     return lines.join("\n");
   };
@@ -172,10 +293,42 @@ export default function ExportCenter() {
     const printWindow = window.open("", "_blank");
     if (!printWindow) return;
 
+    const currentPlanName = loadedPlan
+      ? `${loadedPlan.name}${loadedPlan.keywords ? `（关键词：${loadedPlan.keywords}）` : ""} · v${loadedPlan.version}`
+      : "当前临时方案（未保存）";
+
+    const priceAdjHtml =
+      priceAdjustments.length > 0
+        ? `
+          <h2 style="border-left:4px solid #e67e22;padding-left:10px;margin-top:24px;color:#333;font-size:18px;">食材调价模拟（未应用）</h2>
+          <div style="padding:12px;border-radius:8px;background:#FFFBF0;border:1px solid #FFE4B5;">
+            ${priceAdjustments
+              .map((a) => {
+                const ing = ingredients.find((i) => i.id === a.ingredientId);
+                if (!ing) return "";
+                const newPrice = ing.purchasePrice * (1 + a.deltaPct / 100);
+                return `<div style="padding:4px 0;border-bottom:1px dotted #eee;font-size:13px;">
+                  <b>${ing.name}</b>：${formatCurrency(ing.purchasePrice)} → <span style="color:${a.deltaPct > 0 ? "#d63031" : "#00b894"}">${formatCurrency(newPrice)}（${a.deltaPct > 0 ? "+" : ""}${a.deltaPct}%）</span>
+                </div>`;
+              })
+              .join("")}
+            ${
+              adjustmentImpact.combos[0]
+                ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid #eee;font-weight:bold;">
+                    套餐成本：${formatCurrency(adjustmentImpact.combos[0].originalCost)} →
+                    ${formatCurrency(adjustmentImpact.combos[0].adjustedCost)}
+                    （差额 <span style="color:${adjustmentImpact.combos[0].delta > 0 ? "#d63031" : "#00b894"}">${adjustmentImpact.combos[0].delta > 0 ? "+" : ""}${formatCurrency(adjustmentImpact.combos[0].delta)}</span>）
+                  </div>`
+                : ""
+            }
+          </div>`
+        : "";
+
     const allCombosHtml = combos
       .map((combo) => {
         const cost = calcComboCost(combo, comboDishes, dishCostMap);
         const anas = calcAllPricingAnalyses(cost.totalCost, pricing as PricingGroup);
+        const cb = adjustmentImpact.combos.find((c) => c.comboId === combo.id);
         const dishRows = cost.dishes
           .map(
             (d) => `
@@ -191,12 +344,21 @@ export default function ExportCenter() {
           .map((ch) => {
             const plan = (pricing as PricingGroup)[ch];
             const a = anas[ch];
+            const v = verificationMap?.get(ch);
+            const cbAdj = cb?.adjustedPriceByChannel[ch];
+            const diff = cbAdj ? cbAdj.suggestedPrice - a.suggestedPrice : 0;
             return `
               <div style="flex:1;min-width:220px;padding:12px;border-radius:8px;background:#FFF8F0;border:1px solid #FFE8D4;">
-                <p style="margin:0 0 6px;font-weight:bold;color:#FF6B35;">${channelNames[ch]}</p>
-                <p style="margin:2px 0;font-size:13px;">售价 <b style="color:#FF6B35;font-size:16px;">${formatCurrency(a.suggestedPrice)}</b></p>
+                <p style="margin:0 0 6px;font-weight:bold;color:#FF6B35;">${channelNames[ch]} <span style="font-weight:normal;font-size:12px;color:#888;">（${channelSub[ch]}）</span></p>
+                <p style="margin:2px 0;font-size:13px;">售价 <b style="color:#FF6B35;font-size:16px;">${formatCurrency(a.suggestedPrice)}</b>${
+                  cbAdj && Math.abs(diff) > 0.005
+                    ? ` → <b style="color:${diff > 0 ? "#d63031" : "#00b894"}">${formatCurrency(cbAdj.suggestedPrice)}</b>（${diff > 0 ? "加价" : "让利"} ${formatCurrency(Math.abs(diff))}）`
+                    : ""
+                }</p>
                 <p style="margin:2px 0;font-size:12px;color:#666;">毛利${plan.grossMarginRate}% · 抽成${plan.platformFeeRate}% · 包装${formatCurrency(plan.packagingFee)} · 券${formatCurrency(plan.couponAmount)}</p>
-                <p style="margin:4px 0 0;font-size:13px;">到手 ${formatCurrency(a.platformTakeHome)} · 利润 <b style="color:#2D5016">${formatCurrency(a.profit)}</b> (${formatPercent(a.profitRate)})</p>
+                <p style="margin:2px 0;font-size:12px;color:#666;">券商家承担${plan.couponMerchantShare}% · 补贴${formatCurrency(plan.deliverySubsidy)} · 服务费${formatCurrency(plan.serviceFee)}</p>
+                <p style="margin:4px 0 0;font-size:13px;">到手 ${formatCurrency(a.platformTakeHome)} · 实收 ${formatCurrency(a.merchantNetIncome)} · 利润 <b style="color:#2D5016">${formatCurrency(a.profit)}</b> (${formatPercent(a.profitRate)})</p>
+                ${v ? `<p style="margin:4px 0 0;font-size:11px;color:${v.passed ? "#00b894" : "#d63031"};">${v.passed ? "✅" : "⚠"} 校验：目标${formatPercent(v.targetRate)} 反算${formatPercent(v.reverseRate)} 差异${(v.delta * 100).toFixed(3)}pp ${v.passed ? "通过" : "失败"}</p>` : ""}
               </div>`;
           })
           .join("");
@@ -204,7 +366,11 @@ export default function ExportCenter() {
           <div style="margin-bottom:28px;page-break-inside:avoid;">
             <h3 style="margin:0 0 4px;font-size:17px;color:#333;">🍱 ${combo.name}</h3>
             ${combo.description ? `<p style="margin:0 0 8px;color:#888;font-size:13px;">${combo.description}</p>` : ""}
-            <p style="margin:0 0 8px;font-size:13px;">套餐成本 <b>${formatCurrency(cost.totalCost)}</b> · 共<b>${cost.totalPortions}</b>份 · 单份平均 <b>${formatCurrency(cost.avgCostPerPortion)}</b></p>
+            <p style="margin:0 0 8px;font-size:13px;">套餐成本 <b>${formatCurrency(cost.totalCost)}</b> · 共<b>${cost.totalPortions}</b>份 · 单份平均 <b>${formatCurrency(cost.avgCostPerPortion)}</b>${
+              cb && Math.abs(cb.delta) > 0.001
+                ? ` · 调价后 <b style="color:${cb.delta > 0 ? "#d63031" : "#00b894"}">${formatCurrency(cb.adjustedCost)}</b>（${cb.delta > 0 ? "+" : ""}${formatCurrency(cb.delta)}）`
+                : ""
+            }</p>
             <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:10px;">
               <thead><tr style="background:#FFF5EC;">
                 <th style="padding:8px 12px;text-align:left;border-bottom:2px solid #FFD0A8;">菜品</th>
@@ -214,7 +380,7 @@ export default function ExportCenter() {
               </tr></thead>
               <tbody>${dishRows || '<tr><td colspan="4" style="padding:16px;text-align:center;color:#999;">暂无菜品</td></tr>'}</tbody>
             </table>
-            <p style="margin:0 0 6px;font-weight:bold;font-size:13px;color:#FF6B35;">📊 三渠道报价</p>
+            <p style="margin:0 0 6px;font-weight:bold;font-size:13px;color:#FF6B35;">📊 三渠道报价（利润率已对齐目标）</p>
             <div style="display:flex;gap:10px;flex-wrap:wrap;">${channelsHtml}</div>
           </div>`;
       })
@@ -262,7 +428,21 @@ export default function ExportCenter() {
         h2{border-left:4px solid #FF6B35;padding-left:10px;margin-top:24px;color:#333;font-size:18px;}
       </style></head><body>
         <h1>🍽️ 餐饮套餐成本与报价核算表</h1>
-        <p class="sub">打印时间：${new Date().toLocaleString("zh-CN")}</p>
+        <p class="sub">打印时间：${new Date().toLocaleString("zh-CN")} · 方案：${currentPlanName}</p>
+        <h2>零、定价关键参数</h2>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        ${(Object.keys(pricing) as PricingChannel[])
+          .map(
+            (ch) => `
+          <div style="flex:1;min-width:220px;padding:12px;border-radius:8px;background:#F5FAFF;border:1px solid #D4E6FF;">
+            <p style="margin:0 0 4px;font-weight:bold;color:#2E5AA8;">${channelNames[ch]} <span style="font-weight:normal;font-size:12px;color:#888;">（${channelSub[ch]}）</span></p>
+            <p style="margin:2px 0;font-size:12px;color:#555;">毛利${pricing[ch].grossMarginRate}% · 抽成${pricing[ch].platformFeeRate}% · 包装${formatCurrency(pricing[ch].packagingFee)} · 券${formatCurrency(pricing[ch].couponAmount)}</p>
+            <p style="margin:2px 0;font-size:12px;color:#555;">券商家承担${pricing[ch].couponMerchantShare}% · 配送补贴${formatCurrency(pricing[ch].deliverySubsidy)} · 服务费${formatCurrency(pricing[ch].serviceFee)}</p>
+          </div>`
+          )
+          .join("")}
+        </div>
+        ${priceAdjHtml}
         <h2>一、套餐报价（三渠道）</h2>
         ${allCombosHtml || '<p style="color:#999;text-align:center;padding:20px;">暂无套餐</p>'}
         <h2>二、菜品成本明细</h2>
@@ -329,19 +509,19 @@ export default function ExportCenter() {
           <div className="space-y-1.5">
             <button
               className="w-full text-left text-xs hover:text-brand-600 py-1 px-2 rounded hover:bg-cream-50 transition-colors flex items-center gap-1.5"
-              onClick={() => exportIngredientsCsv(ingredients)}
+              onClick={() => exportIngredientsCsv(ingredients, priceAdjustments)}
             >
               <Carrot size={12} /> 食材成本表.csv
             </button>
             <button
               className="w-full text-left text-xs hover:text-brand-600 py-1 px-2 rounded hover:bg-cream-50 transition-colors flex items-center gap-1.5"
-              onClick={() => exportDishesCsv(dishes, dishIngredients, ingredients)}
+              onClick={() => exportDishesCsv(dishes, dishIngredients, ingredients, priceAdjustments)}
             >
               <ChefHat size={12} /> 菜品配方表.csv
             </button>
             <button
               className="w-full text-left text-xs hover:text-brand-600 py-1 px-2 rounded hover:bg-cream-50 transition-colors flex items-center gap-1.5"
-              onClick={() => exportCombosCsv(combos, comboDishes, dishes, dishIngredients, ingredients, pricing as PricingGroup)}
+              onClick={() => exportCombosCsv(combos, comboDishes, dishes, dishIngredients, ingredients, pricing as PricingGroup, priceAdjustments)}
             >
               <UtensilsCrossed size={12} /> 套餐报价汇总.csv
             </button>

@@ -131,7 +131,59 @@ export interface PriceAnalysis {
   couponPlatformPortion: number;
   deliverySubsidy: number;
   serviceFee: number;
+  verifiedProfitRate?: number;
+  verificationDelta?: number;
+  verificationPassed?: boolean;
 }
+
+export interface VerificationBreakdown {
+  step: string;
+  label: string;
+  value: number;
+  formula: string;
+}
+
+export interface PriceVerification {
+  passed: boolean;
+  targetRate: number;
+  reverseRate: number;
+  delta: number;
+  deltaAbs: number;
+  breakdown: VerificationBreakdown[];
+}
+
+export interface IngredientPriceAdjustment {
+  ingredientId: string;
+  deltaPct: number;
+}
+
+export interface PriceAdjustmentImpact {
+  ingredientId: string;
+  ingredientName: string;
+  originalCost: number;
+  adjustedCost: number;
+  delta: number;
+  deltaPct: number;
+}
+
+export interface DishAdjustmentImpact {
+  dishId: string;
+  dishName: string;
+  originalCost: number;
+  adjustedCost: number;
+  delta: number;
+}
+
+export interface ComboAdjustmentImpact {
+  comboId: string;
+  comboName: string;
+  originalCost: number;
+  adjustedCost: number;
+  delta: number;
+  originalPriceByChannel: PricingAnalysisGroup;
+  adjustedPriceByChannel: PricingAnalysisGroup;
+}
+
 
 export interface PricingAnalysisGroup {
   dineIn: PriceAnalysis;

@@ -12,8 +12,9 @@ import type {
   PlanFilterField,
   PricingPlan,
   PricingTemplate,
+  IngredientPriceAdjustment,
 } from "@/types";
-import { genId } from "@/utils/calculator";
+import { genId, applyPriceAdjustments } from "@/utils/calculator";
 import {
   savePlan,
   loadPlans,
@@ -21,6 +22,7 @@ import {
   searchPlans,
   savePricingTemplates,
   loadPricingTemplates,
+  upgradePricingGroup,
 } from "@/utils/storage";
 import type { PurchaseUnit, UseUnit, UnitCategory } from "@/types";
 import { getUnitCategory } from "@/utils/calculator";
@@ -174,6 +176,7 @@ interface AppState {
   searchField: PlanFilterField;
   loadedPlanId: string | null;
   loadedPlanVersion: number;
+  priceAdjustments: IngredientPriceAdjustment[];
   setActiveTab: (tab: TabKey) => void;
   addIngredient: (data: Omit<Ingredient, "id" | "createdAt">) => void;
   updateIngredient: (id: string, data: Partial<Ingredient>) => void;
@@ -208,6 +211,9 @@ interface AppState {
   setSearchField: (f: PlanFilterField) => void;
   refreshPlans: () => void;
   doSearchPlans: () => void;
+  setIngredientPriceAdjustment: (ingredientId: string, deltaPct: number) => void;
+  resetPriceAdjustments: () => void;
+  applyAdjustmentsToIngredients: () => void;
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -228,6 +234,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   searchField: "all",
   loadedPlanId: null,
   loadedPlanVersion: 1,
+  priceAdjustments: [],
 
   setActiveTab: (tab) => set({ activeTab: tab }),
 
@@ -426,11 +433,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       dishIngredients: plan.dishIngredients,
       combos: plan.combos,
       comboDishes: plan.comboDishes,
-      pricing: plan.pricing,
+      pricing: upgradePricingGroup(plan.pricing),
       selectedDishId: plan.dishes[0]?.id ?? null,
       selectedComboId: plan.combos[0]?.id ?? null,
       loadedPlanId: plan.id,
       loadedPlanVersion: plan.version,
+      priceAdjustments: [],
     }),
   deleteSavedPlan: (id) => {
     const plans = deletePlan(id);
@@ -443,5 +451,18 @@ export const useAppStore = create<AppState>((set, get) => ({
   doSearchPlans: () => {
     const { searchKeyword: kw, searchField: field } = get();
     set({ savedPlans: searchPlans(kw, field) });
+  },
+  setIngredientPriceAdjustment: (ingredientId, deltaPct) =>
+    set((s) => {
+      const rest = s.priceAdjustments.filter((a) => a.ingredientId !== ingredientId);
+      const next = Math.abs(deltaPct) < 0.001 ? rest : [...rest, { ingredientId, deltaPct }];
+      return { priceAdjustments: next };
+    }),
+  resetPriceAdjustments: () => set({ priceAdjustments: [] }),
+  applyAdjustmentsToIngredients: () => {
+    const s = get();
+    if (s.priceAdjustments.length === 0) return;
+    const adjusted = applyPriceAdjustments(s.ingredients, s.priceAdjustments);
+    set({ ingredients: adjusted, priceAdjustments: [] });
   },
 }));

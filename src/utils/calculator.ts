@@ -15,6 +15,12 @@ import type {
   UnitCategory,
   SensitivityMatrix,
   MatrixCell,
+  PriceVerification,
+  VerificationBreakdown,
+  IngredientPriceAdjustment,
+  PriceAdjustmentImpact,
+  DishAdjustmentImpact,
+  ComboAdjustmentImpact,
 } from "@/types";
 
 export const formatCurrency = (n: number): string => {
@@ -226,8 +232,11 @@ export const calcPriceAnalysis = (
   const platformTakeHome = suggestedPrice - platformFee - couponPlatformPortion;
   const merchantNetIncome = platformTakeHome - packagingFee - deliverySubsidy + serviceFee;
   const profit = merchantNetIncome - comboCost - couponMerchantPortion;
-  const profitRate = suggestedPrice > 0 ? profit / suggestedPrice : 0;
+  const reverseProfitRate = suggestedPrice > 0 ? profit / suggestedPrice : 0;
   const costRatio = suggestedPrice > 0 ? comboCost / suggestedPrice : 0;
+
+  const delta = Math.abs(reverseProfitRate - gm);
+  const passed = delta < 0.0015;
 
   return {
     suggestedPrice,
@@ -236,6 +245,9 @@ export const calcPriceAnalysis = (
     profit,
     profitRate: gm,
     targetGrossMarginRate: gm,
+    verifiedProfitRate: reverseProfitRate,
+    verificationDelta: reverseProfitRate - gm,
+    verificationPassed: passed,
     costRatio,
     comboCost,
     packagingFee,
@@ -245,6 +257,130 @@ export const calcPriceAnalysis = (
     couponPlatformPortion,
     deliverySubsidy,
     serviceFee,
+  };
+};
+
+export const verifyPricing = (
+  comboCost: number,
+  pricing: PricingPlan,
+  ana: PriceAnalysis
+): PriceVerification => {
+  const suggestedPrice = ana.suggestedPrice;
+  const pf = Math.min(Math.max(pricing.platformFeeRate, 0), 99) / 100;
+  const cmShare = Math.min(Math.max(pricing.couponMerchantShare, 0), 100) / 100;
+  const couponMerchantPortion = pricing.couponAmount * cmShare;
+  const couponPlatformPortion = pricing.couponAmount - couponMerchantPortion;
+
+  const step1 = { step: "S1", label: "① 建议售价", value: suggestedPrice, formula: "用户设置/公式反推" };
+  const step2 = { step: "S2", label: "② 平台抽成", value: suggestedPrice * pf, formula: `建议售价 × ${(pf*100).toFixed(1)}%` };
+  const step3 = { step: "S3", label: "③ 平台承担券", value: couponPlatformPortion, formula: `满减券 × ${(1-cmShare)*100}%（不影响商家利润）` };
+  const step4 = { step: "S4", label: "④ 平台到手", value: suggestedPrice - step2.value - step3.value, formula: "① − ② − ③" };
+  const step5 = { step: "S5", label: "⑤ 包装费", value: pricing.packagingFee, formula: "商家承担" };
+  const step6 = { step: "S6", label: "⑥ 配送补贴", value: pricing.deliverySubsidy, formula: "商家承担" };
+  const step7 = { step: "S7", label: "⑦ 服务费", value: pricing.serviceFee, formula: "固定收入（减去）" };
+  const step8 = { step: "S8", label: "⑧ 商家净收入", value: step4.value - step5.value - step6.value + step7.value, formula: "④ − ⑤ − ⑥ + ⑦" };
+  const step9 = { step: "S9", label: "⑨ 食材成本", value: comboCost, formula: "套餐食材成本" };
+  const step10 = { step: "S10", label: "⑩ 商家承担券", value: couponMerchantPortion, formula: `满减券 × ${(cmShare*100).toFixed(1)}%` };
+  const step11 = { step: "S11", label: "⑪ 最终利润", value: step8.value - step9.value - step10.value, formula: "⑧ − ⑨ − ⑩" };
+  const reverseRate = step1.value > 0 ? step11.value / step1.value : 0;
+  const targetRate = Math.min(Math.max(pricing.grossMarginRate, 0), 99) / 100;
+
+  const breakdown: VerificationBreakdown[] = [
+    step1, step2, step3, step4, step5, step6, step7, step8, step9, step10, step11
+  ];
+
+  return {
+    passed: Math.abs(reverseRate - targetRate) < 0.0015,
+    targetRate,
+    reverseRate,
+    delta: reverseRate - targetRate,
+    deltaAbs: Math.abs(reverseRate - targetRate),
+    breakdown,
+  };
+};
+
+export const applyPriceAdjustments = (
+  ingredients: Ingredient[],
+  adjustments: IngredientPriceAdjustment[]
+): Ingredient[] => {
+  const adjMap = new Map(adjustments.map((a) => [a.ingredientId, a.deltaPct]));
+  return ingredients.map((ing) => {
+    const pct = adjMap.get(ing.id);
+    if (pct === undefined || pct === 0) return ing;
+    const factor = 1 + Math.min(Math.max(pct, -90), 200) / 100;
+    return {
+      ...ing,
+      purchasePrice: ing.purchasePrice * factor,
+    };
+  });
+};
+
+export const calcAdjustmentImpact = (
+  ingredients: Ingredient[],
+  dishes: Dish[],
+  dishIngredients: DishIngredient[],
+  combos: Combo[],
+  comboDishes: ComboDish[],
+  pricingGroup: PricingGroup,
+  adjustments: IngredientPriceAdjustment[]
+): {
+  ingredients: PriceAdjustmentImpact[];
+  dishes: DishAdjustmentImpact[];
+  combos: ComboAdjustmentImpact[];
+  totalIngredientDelta: number;
+} => {
+  const adjustedIngredients = applyPriceAdjustments(ingredients, adjustments);
+  const adjMap = new Map(adjustments.map((a) => [a.ingredientId, a.deltaPct]));
+
+  const ingImpacts: PriceAdjustmentImpact[] = ingredients.map((orig) => {
+    const adj = adjustedIngredients.find((i) => i.id === orig.id) ?? orig;
+    const deltaPct = adjMap.get(orig.id) ?? 0;
+    return {
+      ingredientId: orig.id,
+      ingredientName: orig.name,
+      originalCost: calcEffectiveUnitPrice(orig),
+      adjustedCost: calcEffectiveUnitPrice(adj),
+      delta: calcEffectiveUnitPrice(adj) - calcEffectiveUnitPrice(orig),
+      deltaPct,
+    };
+  });
+
+  const origDishCosts = calcAllDishCosts(dishes, dishIngredients, ingredients);
+  const adjDishCosts = calcAllDishCosts(dishes, dishIngredients, adjustedIngredients);
+
+  const dishImpacts: DishAdjustmentImpact[] = dishes.map((d) => {
+    const orig = origDishCosts.get(d.id)?.totalCost ?? 0;
+    const adj = adjDishCosts.get(d.id)?.totalCost ?? 0;
+    return {
+      dishId: d.id,
+      dishName: d.name,
+      originalCost: orig,
+      adjustedCost: adj,
+      delta: adj - orig,
+    };
+  });
+
+  const comboImpacts: ComboAdjustmentImpact[] = combos.map((c) => {
+    const orig = calcComboCost(c, comboDishes, origDishCosts);
+    const adj = calcComboCost(c, comboDishes, adjDishCosts);
+    return {
+      comboId: c.id,
+      comboName: c.name,
+      originalCost: orig.totalCost,
+      adjustedCost: adj.totalCost,
+      delta: adj.totalCost - orig.totalCost,
+      originalPriceByChannel: calcAllPricingAnalyses(orig.totalCost, pricingGroup),
+      adjustedPriceByChannel: calcAllPricingAnalyses(adj.totalCost, pricingGroup),
+    };
+  });
+
+  const totalIngredientDelta = ingImpacts.reduce((s, i) => s + i.delta, 0);
+
+  return {
+    ingredients: ingImpacts,
+    dishes: dishImpacts,
+    combos: comboImpacts,
+    totalIngredientDelta,
   };
 };
 
@@ -335,19 +471,28 @@ const downloadCsv = (csv: string, filename: string) => {
   URL.revokeObjectURL(url);
 };
 
-export const exportIngredientsCsv = (ingredients: Ingredient[]) => {
+export const exportIngredientsCsv = (
+  ingredients: Ingredient[],
+  adjustments: IngredientPriceAdjustment[] = []
+) => {
   const header = [
-    "序号", "食材名称", "单位类别", "采购规格", "采购价(元)",
-    "采购单价(元/单位)", "使用单位", "换算系数",
-    "使用单位单价(元)", "损耗率(%)", "损耗后有效单价(元)"
+    "序号", "食材名称", "单位类别", "采购规格", "采购价(元)", "涨跌幅(%)",
+    "调价后采购价(元)", "采购单价(元/单位)", "使用单位", "换算系数",
+    "使用单位单价(元)", "损耗率(%)", "损耗后有效单价(元)", "调价后损后单价(元)", "单价差额"
   ];
   const rows: Array<Array<string | number>> = [header];
   const catName: Record<UnitCategory, string> = {
     weight: "重量", volume: "体积", count: "按个"
   };
+  const adjMap = new Map(adjustments.map((a) => [a.ingredientId, a.deltaPct]));
   ingredients.forEach((ing, idx) => {
+    const deltaPct = adjMap.get(ing.id) ?? 0;
+    const adjustedIng = deltaPct !== 0
+      ? { ...ing, purchasePrice: ing.purchasePrice * (1 + deltaPct / 100) }
+      : ing;
     const useUnitPrice = calcUseUnitPrice(ing);
     const effPrice = calcEffectiveUnitPrice(ing);
+    const adjEffPrice = calcEffectiveUnitPrice(adjustedIng);
     const purchaseUnitPrice = ing.purchaseQty > 0 ? ing.purchasePrice / ing.purchaseQty : 0;
     rows.push([
       idx + 1,
@@ -355,12 +500,16 @@ export const exportIngredientsCsv = (ingredients: Ingredient[]) => {
       catName[ing.unitCategory],
       buildPurchaseSpecText(ing.purchaseQty, ing.purchaseUnit),
       ing.purchasePrice.toFixed(2),
+      deltaPct !== 0 ? `${deltaPct > 0 ? "+" : ""}${deltaPct}%` : "-",
+      adjustedIng.purchasePrice.toFixed(2),
       purchaseUnitPrice.toFixed(4),
       ing.useUnit,
       ing.conversionFactor,
       useUnitPrice.toFixed(4),
       ing.lossRate,
       effPrice.toFixed(4),
+      adjEffPrice.toFixed(4),
+      (adjEffPrice - effPrice).toFixed(4),
     ]);
   });
   downloadCsv(rowsToCsv(rows), `食材成本表_${new Date().toLocaleDateString("zh-CN").replace(/\//g, "-")}.csv`);
@@ -369,20 +518,27 @@ export const exportIngredientsCsv = (ingredients: Ingredient[]) => {
 export const exportDishesCsv = (
   dishes: Dish[],
   dishIngredients: DishIngredient[],
-  ingredients: Ingredient[]
+  ingredients: Ingredient[],
+  adjustments: IngredientPriceAdjustment[] = []
 ) => {
   const header = [
     "菜品", "序号", "食材名称", "采购规格", "用量", "使用单位",
-    "采购价(元)", "使用单位单价(元)", "损耗后单价(元)", "小计成本(元)"
+    "采购价(元)", "使用单位单价(元)", "损耗后单价(元)", "小计成本(元)",
+    "调价后损后单价(元)", "调价后小计(元)", "差额(元)"
   ];
   const rows: Array<Array<string | number>> = [header];
 
+  const adjusted = adjustments.length > 0 ? applyPriceAdjustments(ingredients, adjustments) : ingredients;
+  const adjMap = new Map(adjusted.map((i) => [i.id, i]));
+
   dishes.forEach((dish) => {
     const detail = calcDishCost(dish, dishIngredients, ingredients);
+    const adjDetail = calcDishCost(dish, dishIngredients, adjusted);
     if (detail.ingredients.length === 0) {
-      rows.push([dish.name, "-", "（暂无食材）", "", "", "", "", "", "", ""]);
+      rows.push([dish.name, "-", "（暂无食材）", "", "", "", "", "", "", "", "", "", ""]);
     }
     detail.ingredients.forEach((ing, idx) => {
+      const adjIng = adjDetail.ingredients[idx];
       rows.push([
         dish.name,
         idx + 1,
@@ -394,9 +550,12 @@ export const exportDishesCsv = (
         ing.useUnitPrice.toFixed(4),
         ing.effectiveUnitPrice.toFixed(4),
         ing.cost.toFixed(2),
+        adjIng?.effectiveUnitPrice.toFixed(4) ?? ing.effectiveUnitPrice.toFixed(4),
+        adjIng?.cost.toFixed(2) ?? ing.cost.toFixed(2),
+        ((adjIng?.cost ?? ing.cost) - ing.cost).toFixed(2),
       ]);
     });
-    rows.push([dish.name, "", "", "", "", "", "", "", "【单份总成本】", detail.totalCost.toFixed(2)]);
+    rows.push([dish.name, "", "", "", "", "", "", "", "【单份总成本】", detail.totalCost.toFixed(2), "【调价后】", adjDetail.totalCost.toFixed(2), (adjDetail.totalCost - detail.totalCost).toFixed(2)]);
     rows.push([]);
   });
   downloadCsv(rowsToCsv(rows), `菜品配方成本表_${new Date().toLocaleDateString("zh-CN").replace(/\//g, "-")}.csv`);
@@ -408,12 +567,15 @@ export const exportCombosCsv = (
   dishes: Dish[],
   dishIngredients: DishIngredient[],
   ingredients: Ingredient[],
-  pricingGroup: PricingGroup
+  pricingGroup: PricingGroup,
+  adjustments: IngredientPriceAdjustment[] = []
 ) => {
-  const dishCostMap = calcAllDishCosts(dishes, dishIngredients, ingredients);
+  const adjusted = adjustments.length > 0 ? applyPriceAdjustments(ingredients, adjustments) : ingredients;
   const pricingHeader = [
     "", "毛利率", "平台抽成", "包装费", "优惠券", "商家承担券", "平台承担券",
-    "配送补贴", "服务费", "建议售价", "平台到手", "商家净收入", "预计利润", "利润率"
+    "配送补贴", "服务费", "建议售价", "调价后售价", "售价差额",
+    "平台到手", "商家净收入", "预计利润", "调价后利润", "利润差额",
+    "利润率", "校验利润率", "校验结果"
   ];
   const channelNames: Record<keyof PricingGroup, string> = {
     dineIn: "堂食",
@@ -423,27 +585,58 @@ export const exportCombosCsv = (
 
   const rows: Array<Array<string | number>> = [];
 
+  if (adjustments.length > 0) {
+    rows.push(["本次调价模拟："]);
+    adjustments.forEach((a) => {
+      const ing = ingredients.find((i) => i.id === a.ingredientId);
+      if (!ing) return;
+      const newPrice = ing.purchasePrice * (1 + a.deltaPct / 100);
+      rows.push([
+        `· ${ing.name}`,
+        `原价 ${ing.purchasePrice.toFixed(2)}`,
+        `调价 ${newPrice.toFixed(2)}`,
+        `${a.deltaPct > 0 ? "+" : ""}${a.deltaPct}%`,
+      ]);
+    });
+    rows.push([]);
+  }
+
   combos.forEach((combo) => {
-    const cost = calcComboCost(combo, comboDishes, dishCostMap);
+    const origDishCostMap = calcAllDishCosts(dishes, dishIngredients, ingredients);
+    const adjDishCostMap = calcAllDishCosts(dishes, dishIngredients, adjusted);
+    const cost = calcComboCost(combo, comboDishes, origDishCostMap);
+    const adjCost = calcComboCost(combo, comboDishes, adjDishCostMap);
     rows.push([`套餐：${combo.name}`]);
     if (combo.description) rows.push([`描述：${combo.description}`]);
     rows.push([
       "套餐食材成本(元)", cost.totalCost.toFixed(2),
+      "调价后成本", adjCost.totalCost.toFixed(2),
+      "差额", (adjCost.totalCost - cost.totalCost).toFixed(2),
       "总份数", cost.totalPortions,
-      "单份平均成本", cost.avgCostPerPortion.toFixed(2)
+      "单份平均成本", cost.avgCostPerPortion.toFixed(2),
+      "调价后单份", adjCost.avgCostPerPortion.toFixed(2),
     ]);
     rows.push([]);
     rows.push(["套餐菜品明细"]);
-    rows.push(["序号", "菜品名称", "份数", "单份成本(元)", "小计成本(元)"]);
+    rows.push(["序号", "菜品名称", "份数", "单份成本(元)", "调价后单份", "差额", "小计成本(元)", "调价后小计", "小计差额"]);
     cost.dishes.forEach((d, idx) => {
-      rows.push([idx + 1, d.dishName, d.portions, d.unitCost.toFixed(2), d.totalCost.toFixed(2)]);
+      const adjD = adjCost.dishes[idx];
+      rows.push([
+        idx + 1, d.dishName, d.portions,
+        d.unitCost.toFixed(2), adjD?.unitCost.toFixed(2) ?? d.unitCost.toFixed(2),
+        ((adjD?.unitCost ?? d.unitCost) - d.unitCost).toFixed(2),
+        d.totalCost.toFixed(2), adjD?.totalCost.toFixed(2) ?? d.totalCost.toFixed(2),
+        ((adjD?.totalCost ?? d.totalCost) - d.totalCost).toFixed(2),
+      ]);
     });
     rows.push([]);
-    rows.push(["三渠道报价方案（已对齐利润率=设置的毛利率目标）"]);
+    rows.push(["三渠道报价方案（已对齐利润率=设置的毛利率目标，含校验闭环）"]);
     rows.push(pricingHeader);
     (Object.keys(pricingGroup) as Array<keyof PricingGroup>).forEach((ch) => {
       const plan = pricingGroup[ch];
       const ana = calcPriceAnalysis(cost.totalCost, plan);
+      const adjAna = calcPriceAnalysis(adjCost.totalCost, plan);
+      const v = verifyPricing(cost.totalCost, plan, ana);
       rows.push([
         channelNames[ch],
         `${plan.grossMarginRate}%`,
@@ -455,14 +648,20 @@ export const exportCombosCsv = (
         ana.deliverySubsidy.toFixed(2),
         ana.serviceFee.toFixed(2),
         ana.suggestedPrice.toFixed(2),
+        adjAna.suggestedPrice.toFixed(2),
+        (adjAna.suggestedPrice - ana.suggestedPrice).toFixed(2),
         ana.platformTakeHome.toFixed(2),
         ana.merchantNetIncome.toFixed(2),
         ana.profit.toFixed(2),
+        adjAna.profit.toFixed(2),
+        (adjAna.profit - ana.profit).toFixed(2),
         formatPercent(ana.profitRate),
+        formatPercent(v.reverseRate),
+        v.passed ? "通过" : "失败",
       ]);
     });
     rows.push([]);
-    rows.push(["==========", "==========", "==========", "==========", "==========", "==========", "==========", "==========", "==========", "==========", "==========", "==========", "==========", "=========="]);
+    rows.push(["==========", "==========", "==========", "==========", "==========", "==========", "==========", "==========", "==========", "==========", "==========", "==========", "==========", "==========", "==========", "==========", "==========", "==========", "==========", "=========="]);
     rows.push([]);
   });
 
