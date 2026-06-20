@@ -8,8 +8,14 @@ import {
   Trash2,
   FolderOpen,
   Check,
-  FileText,
+  FileSpreadsheet,
   History,
+  GitBranchPlus,
+  Filter,
+  UtensilsCrossed,
+  ChefHat,
+  Carrot,
+  Tag,
 } from "lucide-react";
 import { useAppStore } from "@/store";
 import {
@@ -17,10 +23,27 @@ import {
   formatPercent,
   calcAllDishCosts,
   calcComboCost,
-  calcPriceAnalysis,
+  calcAllPricingAnalyses,
   calcDishCost,
+  exportIngredientsCsv,
+  exportDishesCsv,
+  exportCombosCsv,
 } from "@/utils/calculator";
-import type { Plan } from "@/types";
+import type { PlanFilterField, PricingGroup, PricingChannel } from "@/types";
+
+const filterOptions: Array<{ value: PlanFilterField; label: string; Icon: typeof Tag }> = [
+  { value: "all", label: "全部", Icon: Filter },
+  { value: "name", label: "方案名/关键词", Icon: Tag },
+  { value: "combo", label: "套餐名", Icon: UtensilsCrossed },
+  { value: "dish", label: "菜品名", Icon: ChefHat },
+  { value: "ingredient", label: "食材名", Icon: Carrot },
+];
+
+const channelNames: Record<PricingChannel, string> = {
+  dineIn: "堂食",
+  selfDelivery: "自营外卖",
+  platformDelivery: "平台外卖",
+};
 
 export default function ExportCenter() {
   const state = useAppStore();
@@ -34,7 +57,11 @@ export default function ExportCenter() {
     selectedComboId,
     savedPlans,
     searchKeyword,
+    searchField,
+    loadedPlanId,
+    loadedPlanVersion,
     setSearchKeyword,
+    setSearchField,
     saveCurrentPlan,
     loadPlan,
     deleteSavedPlan,
@@ -44,7 +71,7 @@ export default function ExportCenter() {
 
   const [planName, setPlanName] = useState("");
   const [planKeywords, setPlanKeywords] = useState("");
-  const [copySuccess, setCopySuccess] = useState(false);
+  const [copySuccess, setCopySuccess] = useState<string | null>(null);
 
   useEffect(() => {
     refreshPlans();
@@ -55,77 +82,71 @@ export default function ExportCenter() {
   const comboCostDetail = selectedCombo
     ? calcComboCost(selectedCombo, comboDishes, dishCostMap)
     : null;
-  const analysis = comboCostDetail
-    ? calcPriceAnalysis(comboCostDetail.totalCost, pricing)
+  const analyses = comboCostDetail
+    ? calcAllPricingAnalyses(comboCostDetail.totalCost, pricing)
     : null;
 
-  const handleSavePlan = () => {
+  const handleSave = (asNew: boolean) => {
     if (!planName.trim()) {
       alert("请输入方案名称");
       return;
     }
-    saveCurrentPlan(planName, planKeywords);
+    saveCurrentPlan(planName, planKeywords, asNew);
     setPlanName("");
     setPlanKeywords("");
   };
 
   const generateQuoteText = (): string => {
     const lines: string[] = [];
-    lines.push("═══════════════════════════════════════════");
-    lines.push("          🍽️  餐 饮 套 餐 报 价 单");
-    lines.push("═══════════════════════════════════════════");
+    lines.push("═══════════════════════════════════════════════");
+    lines.push("             🍽️  餐 饮 套 餐 报 价 单");
+    lines.push("═══════════════════════════════════════════════");
     lines.push(`生成时间：${new Date().toLocaleString("zh-CN")}`);
     lines.push("");
 
-    if (selectedCombo && comboCostDetail && analysis) {
-      lines.push(`【套餐名称】${selectedCombo.name}`);
-      if (selectedCombo.description) {
-        lines.push(`【套餐描述】${selectedCombo.description}`);
-      }
+    combos.forEach((combo) => {
+      const cost = calcComboCost(combo, comboDishes, dishCostMap);
+      const anas = calcAllPricingAnalyses(cost.totalCost, pricing as PricingGroup);
+      lines.push(`套餐：${combo.name}${combo.description ? `  —  ${combo.description}` : ""}`);
+      lines.push(`  · 套餐食材成本：${formatCurrency(cost.totalCost)}`);
+      lines.push(`  · 总份数：${cost.totalPortions}份（单份平均 ${formatCurrency(cost.avgCostPerPortion)}）`);
       lines.push("");
-      lines.push("─── 套餐明细 ───");
-      comboCostDetail.dishes.forEach((d, idx) => {
+      lines.push("  ── 套餐菜品 ──");
+      cost.dishes.forEach((d, i) => {
         lines.push(
-          `  ${idx + 1}. ${d.dishName} × ${d.portions}份  单份${formatCurrency(
-            d.unitCost
-          )}  小计${formatCurrency(d.totalCost)}`
+          `  ${i + 1}. ${d.dishName} × ${d.portions}份  单份${formatCurrency(d.unitCost)}  小计${formatCurrency(d.totalCost)}`
         );
       });
       lines.push("");
-      lines.push(`套餐食材成本：${formatCurrency(comboCostDetail.totalCost)}`);
-      lines.push(`总份数：${comboCostDetail.totalPortions}份`);
-      lines.push(`单份平均成本：${formatCurrency(comboCostDetail.avgCostPerPortion)}`);
+      lines.push("  ── 三渠道报价 ──");
+      (Object.keys(anas) as PricingChannel[]).forEach((ch) => {
+        const plan = (pricing as PricingGroup)[ch];
+        const a = anas[ch];
+        lines.push(
+          `  【${channelNames[ch]}】 毛利${plan.grossMarginRate}% / 抽成${plan.platformFeeRate}% / 包装${formatCurrency(plan.packagingFee)} / 券${formatCurrency(plan.couponAmount)}`
+        );
+        lines.push(
+          `     建议售价 ${formatCurrency(a.suggestedPrice)}  到手 ${formatCurrency(a.platformTakeHome)}  利润 ${formatCurrency(a.profit)} (${formatPercent(a.profitRate)})`
+        );
+      });
       lines.push("");
-      lines.push("─── 定价参数 ───");
-      lines.push(`目标毛利率：${pricing.grossMarginRate}%`);
-      lines.push(`平台抽成：${pricing.platformFeeRate}%`);
-      lines.push(`包装费：${formatCurrency(pricing.packagingFee)}`);
-      lines.push(`优惠券：${formatCurrency(pricing.couponAmount)}`);
+      lines.push("───────────────────────────────────────────────");
       lines.push("");
-      lines.push("─── 报价结果 ───");
-      lines.push(`💰 建议售价：${formatCurrency(analysis.suggestedPrice)}`);
-      lines.push(`🏦 平台到手：${formatCurrency(analysis.platformTakeHome)}`);
-      lines.push(`📈 预计利润：${formatCurrency(analysis.profit)}`);
-      lines.push(`📊 利润率：${formatPercent(analysis.profitRate)}`);
-      lines.push(`📦 成本占比：${formatPercent(analysis.costRatio)}`);
-    }
+    });
 
-    lines.push("");
-    lines.push("─── 菜品成本明细 ───");
+    lines.push("【菜品成本明细汇总】");
     dishes.forEach((dish) => {
       const cost = calcDishCost(dish, dishIngredients, ingredients);
-      lines.push(`\n  【${dish.name}】单份成本 ${formatCurrency(cost.totalCost)}`);
+      lines.push(`\n  ▶ ${dish.name}  单份成本 ${formatCurrency(cost.totalCost)}`);
       cost.ingredients.forEach((ing) => {
         lines.push(
-          `    · ${ing.ingredientName} ${ing.quantity}${ing.unit} × ${formatCurrency(
-            ing.effectivePrice
-          )} = ${formatCurrency(ing.cost)}`
+          `      · ${ing.ingredientName} ${ing.quantity}${ing.useUnit} × 损后${formatCurrency(ing.effectiveUnitPrice)} = ${formatCurrency(ing.cost)}`
         );
       });
     });
 
     lines.push("");
-    lines.push("═══════════════════════════════════════════");
+    lines.push("═══════════════════════════════════════════════");
     return lines.join("\n");
   };
 
@@ -133,8 +154,8 @@ export default function ExportCenter() {
     const text = generateQuoteText();
     try {
       await navigator.clipboard.writeText(text);
-      setCopySuccess(true);
-      setTimeout(() => setCopySuccess(false), 2000);
+      setCopySuccess("quote");
+      setTimeout(() => setCopySuccess(null), 2000);
     } catch {
       const ta = document.createElement("textarea");
       ta.value = text;
@@ -142,14 +163,62 @@ export default function ExportCenter() {
       ta.select();
       document.execCommand("copy");
       document.body.removeChild(ta);
-      setCopySuccess(true);
-      setTimeout(() => setCopySuccess(false), 2000);
+      setCopySuccess("quote");
+      setTimeout(() => setCopySuccess(null), 2000);
     }
   };
 
   const handlePrintCost = () => {
     const printWindow = window.open("", "_blank");
     if (!printWindow) return;
+
+    const allCombosHtml = combos
+      .map((combo) => {
+        const cost = calcComboCost(combo, comboDishes, dishCostMap);
+        const anas = calcAllPricingAnalyses(cost.totalCost, pricing as PricingGroup);
+        const dishRows = cost.dishes
+          .map(
+            (d) => `
+            <tr>
+              <td style="padding:6px 12px;border-bottom:1px solid #eee;">${d.dishName}</td>
+              <td style="padding:6px 12px;border-bottom:1px solid #eee;text-align:right;">${d.portions}份</td>
+              <td style="padding:6px 12px;border-bottom:1px solid #eee;text-align:right;">${formatCurrency(d.unitCost)}</td>
+              <td style="padding:6px 12px;border-bottom:1px solid #eee;text-align:right;">${formatCurrency(d.totalCost)}</td>
+            </tr>`
+          )
+          .join("");
+        const channelsHtml = (Object.keys(anas) as PricingChannel[])
+          .map((ch) => {
+            const plan = (pricing as PricingGroup)[ch];
+            const a = anas[ch];
+            return `
+              <div style="flex:1;min-width:220px;padding:12px;border-radius:8px;background:#FFF8F0;border:1px solid #FFE8D4;">
+                <p style="margin:0 0 6px;font-weight:bold;color:#FF6B35;">${channelNames[ch]}</p>
+                <p style="margin:2px 0;font-size:13px;">售价 <b style="color:#FF6B35;font-size:16px;">${formatCurrency(a.suggestedPrice)}</b></p>
+                <p style="margin:2px 0;font-size:12px;color:#666;">毛利${plan.grossMarginRate}% · 抽成${plan.platformFeeRate}% · 包装${formatCurrency(plan.packagingFee)} · 券${formatCurrency(plan.couponAmount)}</p>
+                <p style="margin:4px 0 0;font-size:13px;">到手 ${formatCurrency(a.platformTakeHome)} · 利润 <b style="color:#2D5016">${formatCurrency(a.profit)}</b> (${formatPercent(a.profitRate)})</p>
+              </div>`;
+          })
+          .join("");
+        return `
+          <div style="margin-bottom:28px;page-break-inside:avoid;">
+            <h3 style="margin:0 0 4px;font-size:17px;color:#333;">🍱 ${combo.name}</h3>
+            ${combo.description ? `<p style="margin:0 0 8px;color:#888;font-size:13px;">${combo.description}</p>` : ""}
+            <p style="margin:0 0 8px;font-size:13px;">套餐成本 <b>${formatCurrency(cost.totalCost)}</b> · 共<b>${cost.totalPortions}</b>份 · 单份平均 <b>${formatCurrency(cost.avgCostPerPortion)}</b></p>
+            <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:10px;">
+              <thead><tr style="background:#FFF5EC;">
+                <th style="padding:8px 12px;text-align:left;border-bottom:2px solid #FFD0A8;">菜品</th>
+                <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #FFD0A8;">份数</th>
+                <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #FFD0A8;">单份成本</th>
+                <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #FFD0A8;">小计</th>
+              </tr></thead>
+              <tbody>${dishRows || '<tr><td colspan="4" style="padding:16px;text-align:center;color:#999;">暂无菜品</td></tr>'}</tbody>
+            </table>
+            <p style="margin:0 0 6px;font-weight:bold;font-size:13px;color:#FF6B35;">📊 三渠道报价</p>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">${channelsHtml}</div>
+          </div>`;
+      })
+      .join("");
 
     const dishesHtml = dishes
       .map((dish) => {
@@ -159,132 +228,71 @@ export default function ExportCenter() {
             (ing) => `
             <tr>
               <td style="padding:6px 12px;border-bottom:1px solid #eee;">${ing.ingredientName}</td>
-              <td style="padding:6px 12px;border-bottom:1px solid #eee;text-align:right;">${ing.quantity}${ing.unit}</td>
-              <td style="padding:6px 12px;border-bottom:1px solid #eee;text-align:right;">${formatCurrency(ing.effectivePrice)}</td>
+              <td style="padding:6px 12px;border-bottom:1px solid #eee;text-align:right;">${ing.quantity}${ing.useUnit}</td>
+              <td style="padding:6px 12px;border-bottom:1px solid #eee;font-size:12px;color:#666;text-align:right;">${ing.purchaseSpecText}</td>
+              <td style="padding:6px 12px;border-bottom:1px solid #eee;text-align:right;">${formatCurrency(ing.effectiveUnitPrice)}</td>
               <td style="padding:6px 12px;border-bottom:1px solid #eee;text-align:right;">${formatCurrency(ing.cost)}</td>
-            </tr>
-          `
+            </tr>`
           )
           .join("");
         return `
           <div style="margin-bottom:24px;">
-            <h3 style="margin:0 0 8px;font-size:16px;color:#333;">${dish.name} <span style="font-size:14px;color:#FF6B35;">单份成本 ${formatCurrency(cost.totalCost)}</span></h3>
-            ${dish.description ? `<p style="margin:0 0 8px;color:#888;font-size:13px;">${dish.description}</p>` : ""}
+            <h3 style="margin:0 0 4px;font-size:15px;color:#333;">🥘 ${dish.name} <span style="font-size:13px;color:#FF6B35;">单份 ${formatCurrency(cost.totalCost)}</span></h3>
+            ${dish.description ? `<p style="margin:0 0 6px;color:#888;font-size:12px;">${dish.description}</p>` : ""}
             <table style="width:100%;border-collapse:collapse;font-size:13px;">
-              <thead>
-                <tr style="background:#f5f5f5;">
-                  <th style="padding:8px 12px;text-align:left;border-bottom:2px solid #ddd;">食材</th>
-                  <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #ddd;">用量</th>
-                  <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #ddd;">损耗后单价</th>
-                  <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #ddd;">小计</th>
-                </tr>
-              </thead>
-              <tbody>${rows || '<tr><td colspan="4" style="padding:16px;text-align:center;color:#999;">暂无食材</td></tr>'}</tbody>
+              <thead><tr style="background:#f5f5f5;">
+                <th style="padding:8px 12px;text-align:left;border-bottom:2px solid #ddd;">食材</th>
+                <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #ddd;">用量</th>
+                <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #ddd;">采购规格</th>
+                <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #ddd;">损后单价</th>
+                <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #ddd;">小计</th>
+              </tr></thead>
+              <tbody>${rows || '<tr><td colspan="5" style="padding:16px;text-align:center;color:#999;">暂无食材</td></tr>'}</tbody>
             </table>
-          </div>
-        `;
-      })
-      .join("");
-
-    const combosHtml = combos
-      .map((combo) => {
-        const cost = calcComboCost(combo, comboDishes, dishCostMap);
-        const ana = calcPriceAnalysis(cost.totalCost, pricing);
-        const rows = cost.dishes
-          .map(
-            (d) => `
-            <tr>
-              <td style="padding:6px 12px;border-bottom:1px solid #eee;">${d.dishName}</td>
-              <td style="padding:6px 12px;border-bottom:1px solid #eee;text-align:right;">${d.portions}份</td>
-              <td style="padding:6px 12px;border-bottom:1px solid #eee;text-align:right;">${formatCurrency(d.unitCost)}</td>
-              <td style="padding:6px 12px;border-bottom:1px solid #eee;text-align:right;">${formatCurrency(d.totalCost)}</td>
-            </tr>
-          `
-          )
-          .join("");
-        return `
-          <div style="margin-bottom:24px;page-break-inside:avoid;">
-            <h3 style="margin:0 0 8px;font-size:16px;color:#333;">${combo.name}</h3>
-            ${combo.description ? `<p style="margin:0 0 8px;color:#888;font-size:13px;">${combo.description}</p>` : ""}
-            <table style="width:100%;border-collapse:collapse;font-size:13px;">
-              <thead>
-                <tr style="background:#fff5ec;">
-                  <th style="padding:8px 12px;text-align:left;border-bottom:2px solid #FFD0A8;">菜品</th>
-                  <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #FFD0A8;">份数</th>
-                  <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #FFD0A8;">单份成本</th>
-                  <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #FFD0A8;">小计</th>
-                </tr>
-              </thead>
-              <tbody>${rows || '<tr><td colspan="4" style="padding:16px;text-align:center;color:#999;">暂无菜品</td></tr>'}</tbody>
-            </table>
-            <div style="margin-top:10px;padding:10px;background:#FFFBF5;border-radius:6px;font-size:13px;">
-              <p style="margin:2px 0;">套餐成本：<strong>${formatCurrency(cost.totalCost)}</strong> · 总份数：${cost.totalPortions}份 · 单份平均：${formatCurrency(cost.avgCostPerPortion)}</p>
-              <p style="margin:2px 0;">建议售价：<strong style="color:#FF6B35;">${formatCurrency(ana.suggestedPrice)}</strong> · 预计利润：<strong style="color:#2D5016;">${formatCurrency(ana.profit)}</strong> (${formatPercent(ana.profitRate)})</p>
-            </div>
-          </div>
-        `;
+          </div>`;
       })
       .join("");
 
     printWindow.document.write(`
-      <!DOCTYPE html>
-      <html><head><meta charset="utf-8"><title>菜单成本表</title>
+      <!DOCTYPE html><html><head><meta charset="utf-8"><title>餐饮套餐成本核算打印</title>
       <style>
-        body{font-family:"Noto Sans SC","Microsoft YaHei",sans-serif;padding:30px;color:#222;}
-        h1{text-align:center;color:#FF6B35;margin:0 0 4px;}
-        .sub{text-align:center;color:#888;font-size:13px;margin-bottom:24px;}
-        h2{border-left:4px solid #FF6B35;padding-left:10px;margin-top:30px;color:#333;}
-      </style></head>
-      <body>
-        <h1>🍽️ 菜单成本核算表</h1>
+        body{font-family:"Noto Sans SC","Microsoft YaHei",sans-serif;padding:28px;color:#222;}
+        h1{text-align:center;color:#FF6B35;margin:0 0 4px;font-size:24px;}
+        .sub{text-align:center;color:#888;font-size:13px;margin-bottom:20px;}
+        h2{border-left:4px solid #FF6B35;padding-left:10px;margin-top:24px;color:#333;font-size:18px;}
+      </style></head><body>
+        <h1>🍽️ 餐饮套餐成本与报价核算表</h1>
         <p class="sub">打印时间：${new Date().toLocaleString("zh-CN")}</p>
-        <h2>一、菜品成本明细</h2>
-        ${dishesHtml || '<p style="color:#999;text-align:center;padding:20px;">暂无菜品数据</p>'}
-        <h2>二、套餐报价</h2>
-        ${combosHtml || '<p style="color:#999;text-align:center;padding:20px;">暂无套餐数据</p>'}
+        <h2>一、套餐报价（三渠道）</h2>
+        ${allCombosHtml || '<p style="color:#999;text-align:center;padding:20px;">暂无套餐</p>'}
+        <h2>二、菜品成本明细</h2>
+        ${dishesHtml || '<p style="color:#999;text-align:center;padding:20px;">暂无菜品</p>'}
       </body></html>
     `);
     printWindow.document.close();
-    setTimeout(() => printWindow.print(), 300);
-  };
-
-  const handleExportJSON = () => {
-    const plan: Plan = {
-      id: "export_" + Date.now(),
-      name: planName || "导出方案",
-      keywords: planKeywords,
-      ingredients,
-      dishes,
-      dishIngredients,
-      combos,
-      comboDishes,
-      pricing,
-      savedAt: new Date().toISOString(),
-    };
-    const blob = new Blob([JSON.stringify(plan, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${plan.name || "餐饮方案"}_${new Date().toLocaleDateString("zh-CN").replace(/\//g, "-")}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => printWindow.print(), 400);
   };
 
   return (
     <div className="space-y-5 animate-fade-in-up">
-      <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded-xl bg-brand-100 text-brand-600 flex items-center justify-center">
-          <Download size={22} />
-        </div>
-        <div>
-          <h2 className="font-serif text-xl font-bold text-gray-800">
-            导出中心
-          </h2>
-          <p className="text-sm text-gray-500">
-            复制报价、打印成本表、保存与管理历史方案
-          </p>
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-brand-100 text-brand-600 flex items-center justify-center">
+            <Download size={22} />
+          </div>
+          <div>
+            <h2 className="font-serif text-xl font-bold text-gray-800">
+              导出中心
+            </h2>
+            <p className="text-sm text-gray-500">
+              复制、打印、CSV 导出、方案版本管理
+              {loadedPlanId && (
+                <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 text-xs font-medium">
+                  <History size={11} /> 当前加载自方案 · v{loadedPlanVersion}
+                </span>
+              )}
+            </p>
+          </div>
         </div>
       </div>
 
@@ -294,11 +302,11 @@ export default function ExportCenter() {
           onClick={handleCopyQuote}
         >
           <div className="w-12 h-12 rounded-xl bg-brand-500/10 text-brand-600 flex items-center justify-center mb-3 group-hover:bg-brand-500 group-hover:text-white transition-colors">
-            {copySuccess ? <Check size={22} /> : <Copy size={22} />}
+            {copySuccess === "quote" ? <Check size={22} /> : <Copy size={22} />}
           </div>
           <h3 className="font-semibold text-gray-800">复制报价单</h3>
           <p className="text-sm text-gray-500 mt-1">
-            {copySuccess ? "已复制到剪贴板" : "生成格式化报价文本"}
+            {copySuccess === "quote" ? "✅ 已复制到剪贴板" : "含三渠道报价与菜品成本"}
           </p>
         </button>
 
@@ -310,70 +318,132 @@ export default function ExportCenter() {
             <Printer size={22} />
           </div>
           <h3 className="font-semibold text-gray-800">打印成本表</h3>
-          <p className="text-sm text-gray-500 mt-1">打印所有菜品与套餐明细</p>
+          <p className="text-sm text-gray-500 mt-1">含三渠道报价（店长/财务用）</p>
         </button>
 
-        <button
-          className="card hover:shadow-hover hover:-translate-y-0.5 transition-all text-left group"
-          onClick={handleExportJSON}
-        >
-          <div className="w-12 h-12 rounded-xl bg-accent-500/10 text-accent-500 flex items-center justify-center mb-3 group-hover:bg-accent-500 group-hover:text-white transition-colors">
-            <FileText size={22} />
+        <div className="card hover:shadow-hover transition-colors">
+          <div className="w-12 h-12 rounded-xl bg-accent-500/10 text-accent-500 flex items-center justify-center mb-3">
+            <FileSpreadsheet size={22} />
           </div>
-          <h3 className="font-semibold text-gray-800">导出 JSON</h3>
-          <p className="text-sm text-gray-500 mt-1">下载当前方案数据文件</p>
-        </button>
+          <h3 className="font-semibold text-gray-800 mb-2">CSV 批量导出</h3>
+          <div className="space-y-1.5">
+            <button
+              className="w-full text-left text-xs hover:text-brand-600 py-1 px-2 rounded hover:bg-cream-50 transition-colors flex items-center gap-1.5"
+              onClick={() => exportIngredientsCsv(ingredients)}
+            >
+              <Carrot size={12} /> 食材成本表.csv
+            </button>
+            <button
+              className="w-full text-left text-xs hover:text-brand-600 py-1 px-2 rounded hover:bg-cream-50 transition-colors flex items-center gap-1.5"
+              onClick={() => exportDishesCsv(dishes, dishIngredients, ingredients)}
+            >
+              <ChefHat size={12} /> 菜品配方表.csv
+            </button>
+            <button
+              className="w-full text-left text-xs hover:text-brand-600 py-1 px-2 rounded hover:bg-cream-50 transition-colors flex items-center gap-1.5"
+              onClick={() => exportCombosCsv(combos, comboDishes, dishes, dishIngredients, ingredients, pricing as PricingGroup)}
+            >
+              <UtensilsCrossed size={12} /> 套餐报价汇总.csv
+            </button>
+          </div>
+        </div>
 
-        <div
-          className="card border-2 border-dashed border-brand-200 hover:border-brand-400 transition-colors"
-        >
+        <div className="card border-2 border-dashed border-brand-200 hover:border-brand-400 transition-colors">
           <div className="w-12 h-12 rounded-xl bg-brand-500/10 text-brand-600 flex items-center justify-center mb-3">
             <Save size={22} />
           </div>
-          <h3 className="font-semibold text-gray-800 mb-2">保存方案</h3>
+          <h3 className="font-semibold text-gray-800 mb-2">
+            {loadedPlanId ? "保存 / 另存新版本" : "保存方案"}
+          </h3>
           <input
-            className="input mb-2 py-1.5 text-sm"
-            placeholder="方案名称"
+            className="input py-1.5 text-sm mb-1.5"
+            placeholder="方案名称 *"
             value={planName}
             onChange={(e) => setPlanName(e.target.value)}
           />
           <input
-            className="input py-1.5 text-sm"
-            placeholder="关键词 (可选)"
+            className="input py-1.5 text-sm mb-2"
+            placeholder="关键词（逗号分隔）"
             value={planKeywords}
             onChange={(e) => setPlanKeywords(e.target.value)}
           />
-          <button
-            className="btn-primary w-full mt-2 py-1.5"
-            onClick={handleSavePlan}
-          >
-            <Save size={14} /> 保存到本地
-          </button>
+          <div className="flex gap-2">
+            {loadedPlanId ? (
+              <>
+                <button
+                  className="btn-secondary flex-1 py-1.5 text-xs"
+                  onClick={() => handleSave(false)}
+                  title="覆盖当前版本保存"
+                >
+                  <Save size={12} /> 覆盖保存
+                </button>
+                <button
+                  className="btn-primary flex-1 py-1.5 text-xs"
+                  onClick={() => handleSave(true)}
+                  title="保存为新版本"
+                >
+                  <GitBranchPlus size={12} /> 另存 v{loadedPlanVersion + 1}
+                </button>
+              </>
+            ) : (
+              <button
+                className="btn-primary w-full py-1.5"
+                onClick={() => handleSave(false)}
+              >
+                <Save size={14} /> 保存到本地
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
       <div className="card">
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
           <h3 className="font-semibold text-gray-800 flex items-center gap-2">
             <History size={18} className="text-brand-500" /> 历史方案
             <span className="text-xs font-normal text-gray-400 ml-1">
-              ({savedPlans.length})
+              (共 {savedPlans.length} 个)
             </span>
           </h3>
-          <div className="relative">
-            <Search
-              size={16}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-            />
-            <input
-              className="input pl-9 w-64"
-              placeholder="搜索方案名称/关键词/菜品..."
-              value={searchKeyword}
-              onChange={(e) => {
-                setSearchKeyword(e.target.value);
-                doSearchPlans();
-              }}
-            />
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center rounded-lg border border-gray-200 overflow-hidden bg-white">
+              {filterOptions.map((f) => {
+                const active = searchField === f.value;
+                const { Icon } = f;
+                return (
+                  <button
+                    key={f.value}
+                    className={`px-3 py-1.5 text-xs flex items-center gap-1 transition-colors ${
+                      active
+                        ? "bg-brand-500 text-white"
+                        : "text-gray-600 hover:bg-gray-50"
+                    }`}
+                    onClick={() => {
+                      setSearchField(f.value);
+                      setTimeout(() => doSearchPlans(), 0);
+                    }}
+                  >
+                    <Icon size={11} />
+                    {f.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="relative">
+              <Search
+                size={15}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+              />
+              <input
+                className="input pl-9 w-56 py-1.5 text-sm"
+                placeholder="输入关键词搜索..."
+                value={searchKeyword}
+                onChange={(e) => {
+                  setSearchKeyword(e.target.value);
+                  setTimeout(() => doSearchPlans(), 50);
+                }}
+              />
+            </div>
           </div>
         </div>
 
@@ -381,59 +451,106 @@ export default function ExportCenter() {
           <div className="text-center py-12 text-gray-400">
             <FolderOpen size={40} className="mx-auto mb-2 opacity-40" />
             <p>暂无保存的方案</p>
-            <p className="text-sm mt-1">在上方输入名称并点击"保存到本地"</p>
+            <p className="text-sm mt-1">
+              在上方输入名称并点击"保存到本地"
+            </p>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-3 max-h-[400px] overflow-y-auto pr-1">
-            {savedPlans.map((plan) => (
-              <div
-                key={plan.id}
-                className="p-4 border border-gray-100 rounded-xl hover:border-brand-200 hover:bg-cream-50/60 transition-all group"
-              >
-                <div className="flex items-start justify-between">
-                  <div className="flex-1 min-w-0">
-                    <h4 className="font-semibold text-gray-800 truncate">
-                      {plan.name}
-                    </h4>
-                    {plan.keywords && (
-                      <p className="text-xs text-gray-400 mt-0.5 truncate">
-                        🏷️ {plan.keywords}
-                      </p>
-                    )}
-                    <p className="text-xs text-gray-400 mt-2">
-                      🥬 {plan.ingredients.length} 食材 · 🍳 {plan.dishes.length} 菜品 · 📦 {plan.combos.length} 套餐
-                    </p>
-                    <p className="text-xs text-gray-400 mt-0.5">
-                      📅 {new Date(plan.savedAt).toLocaleString("zh-CN")}
-                    </p>
+          <div className="grid grid-cols-2 gap-3 max-h-[440px] overflow-y-auto pr-1">
+            {savedPlans.map((plan) => {
+              const isCurrent = loadedPlanId === plan.id;
+              return (
+                <div
+                  key={plan.id}
+                  className={`p-4 rounded-xl border transition-all group ${
+                    isCurrent
+                      ? "border-brand-400 bg-cream-50 shadow-sm"
+                      : "border-gray-100 hover:border-brand-200 hover:bg-cream-50/60"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2 mb-2">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h4 className="font-semibold text-gray-800 truncate">
+                          {plan.name}
+                        </h4>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-brand-100 text-brand-700 font-semibold">
+                          v{plan.version}
+                        </span>
+                        {isCurrent && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">
+                            当前
+                          </span>
+                        )}
+                        {plan.basePlanId && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-50 text-sky-700">
+                            <GitBranchPlus size={9} className="inline" /> 衍生
+                          </span>
+                        )}
+                      </div>
+                      {plan.keywords && (
+                        <p className="text-xs text-gray-400 mt-1 truncate">
+                          🏷️ {plan.keywords}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity ml-2">
-                    <button
-                      className="p-1.5 rounded-lg text-brand-600 hover:bg-brand-50 transition-colors"
-                      title="加载方案"
-                      onClick={() => {
-                        if (confirm("确定加载此方案？当前数据将被覆盖。")) {
-                          loadPlan(plan);
-                        }
-                      }}
-                    >
-                      <FolderOpen size={15} />
-                    </button>
-                    <button
-                      className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 transition-colors"
-                      title="删除方案"
-                      onClick={() => {
-                        if (confirm("确定删除此方案？")) {
-                          deleteSavedPlan(plan.id);
-                        }
-                      }}
-                    >
-                      <Trash2 size={15} />
-                    </button>
+                  <div className="grid grid-cols-3 gap-2 text-[11px] text-gray-500 mb-2">
+                    <div className="flex items-center gap-1">
+                      <Carrot size={10} /> {plan.ingredients.length}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <ChefHat size={10} /> {plan.dishes.length}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <UtensilsCrossed size={10} /> {plan.combos.length}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] text-gray-400">
+                      {new Date(plan.savedAt).toLocaleString("zh-CN")}
+                    </span>
+                    <div className="flex items-center gap-0.5 opacity-80 group-hover:opacity-100 transition-opacity">
+                      <button
+                        className="p-1.5 rounded-lg text-brand-600 hover:bg-brand-50 transition-colors"
+                        title="加载方案"
+                        onClick={() => {
+                          if (confirm("确定加载此方案？当前未保存数据将丢失。")) {
+                            loadPlan(plan);
+                          }
+                        }}
+                      >
+                        <FolderOpen size={14} />
+                      </button>
+                      <button
+                        className="p-1.5 rounded-lg text-sky-600 hover:bg-sky-50 transition-colors"
+                        title="以此为基础另存"
+                        onClick={() => {
+                          if (confirm("加载此方案并进入另存模式？")) {
+                            loadPlan(plan);
+                            setPlanName(plan.name.replace(/\s*v\d+$/, "") + ` v${plan.version + 1}`);
+                            setPlanKeywords(plan.keywords);
+                          }
+                        }}
+                      >
+                        <GitBranchPlus size={14} />
+                      </button>
+                      <button
+                        className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 transition-colors"
+                        title="删除方案"
+                        onClick={() => {
+                          if (confirm(`确定删除方案"${plan.name}"？`)) {
+                            deleteSavedPlan(plan.id);
+                          }
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

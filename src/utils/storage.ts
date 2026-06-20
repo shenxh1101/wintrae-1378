@@ -1,6 +1,6 @@
-import type { Plan } from "@/types";
+import type { Plan, PlanFilterField } from "@/types";
 
-const PLANS_KEY = "restaurant_cost_plans";
+const PLANS_KEY = "restaurant_cost_plans_v2";
 
 export const loadPlans = (): Plan[] => {
   try {
@@ -39,15 +39,33 @@ export const deletePlan = (id: string): Plan[] => {
   return plans;
 };
 
-export const searchPlans = (keyword: string): Plan[] => {
+export const searchPlans = (keyword: string, field: PlanFilterField = "all"): Plan[] => {
   const plans = loadPlans();
   if (!keyword.trim()) return plans;
   const kw = keyword.toLowerCase();
-  return plans.filter(
-    (p) =>
-      p.name.toLowerCase().includes(kw) ||
-      p.keywords.toLowerCase().includes(kw) ||
-      p.dishes.some((d) => d.name.toLowerCase().includes(kw)) ||
-      p.ingredients.some((i) => i.name.toLowerCase().includes(kw))
-  );
+
+  return plans.filter((p) => {
+    switch (field) {
+      case "name":
+        return (
+          p.name.toLowerCase().includes(kw) ||
+          p.keywords.toLowerCase().includes(kw)
+        );
+      case "combo":
+        return p.combos.some((c) => c.name.toLowerCase().includes(kw));
+      case "dish":
+        return p.dishes.some((d) => d.name.toLowerCase().includes(kw));
+      case "ingredient":
+        return p.ingredients.some((i) => i.name.toLowerCase().includes(kw));
+      case "all":
+      default:
+        return (
+          p.name.toLowerCase().includes(kw) ||
+          p.keywords.toLowerCase().includes(kw) ||
+          p.dishes.some((d) => d.name.toLowerCase().includes(kw)) ||
+          p.ingredients.some((i) => i.name.toLowerCase().includes(kw)) ||
+          p.combos.some((c) => c.name.toLowerCase().includes(kw))
+        );
+    }
+  });
 };

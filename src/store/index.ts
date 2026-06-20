@@ -5,18 +5,26 @@ import type {
   DishIngredient,
   Combo,
   ComboDish,
-  Pricing,
+  PricingGroup,
   Plan,
   TabKey,
+  PricingChannel,
+  PlanFilterField,
+  PricingPlan,
 } from "@/types";
 import { genId } from "@/utils/calculator";
-import { savePlan, loadPlans, deletePlan, searchPlans } from "@/utils/storage";
+import {
+  savePlan,
+  loadPlans,
+  deletePlan,
+  searchPlans,
+} from "@/utils/storage";
+import type { PurchaseUnit, UseUnit } from "@/types";
 
-const defaultPricing: Pricing = {
-  grossMarginRate: 50,
-  platformFeeRate: 20,
-  packagingFee: 2,
-  couponAmount: 0,
+const defaultPricingGroup: PricingGroup = {
+  dineIn: { grossMarginRate: 55, platformFeeRate: 0, packagingFee: 0, couponAmount: 0 },
+  selfDelivery: { grossMarginRate: 50, platformFeeRate: 5, packagingFee: 1.5, couponAmount: 0 },
+  platformDelivery: { grossMarginRate: 45, platformFeeRate: 22, packagingFee: 2, couponAmount: 3 },
 };
 
 interface AppState {
@@ -26,11 +34,14 @@ interface AppState {
   dishIngredients: DishIngredient[];
   combos: Combo[];
   comboDishes: ComboDish[];
-  pricing: Pricing;
+  pricing: PricingGroup;
   selectedDishId: string | null;
   selectedComboId: string | null;
   savedPlans: Plan[];
   searchKeyword: string;
+  searchField: PlanFilterField;
+  loadedPlanId: string | null;
+  loadedPlanVersion: number;
   setActiveTab: (tab: TabKey) => void;
   addIngredient: (data: Omit<Ingredient, "id" | "createdAt">) => void;
   updateIngredient: (id: string, data: Partial<Ingredient>) => void;
@@ -53,24 +64,25 @@ interface AppState {
   addComboDish: (comboId: string, dishId: string, portions: number) => void;
   updateComboDish: (id: string, portions: number) => void;
   removeComboDish: (id: string) => void;
-  setPricing: (pricing: Partial<Pricing>) => void;
-  saveCurrentPlan: (name: string, keywords: string) => Plan;
+  setPricing: (channel: PricingChannel, partial: Partial<PricingPlan>) => void;
+  saveCurrentPlan: (name: string, keywords: string, asNewVersion?: boolean) => Plan;
   loadPlan: (plan: Plan) => void;
   deleteSavedPlan: (id: string) => void;
   setSearchKeyword: (kw: string) => void;
+  setSearchField: (f: PlanFilterField) => void;
   refreshPlans: () => void;
   doSearchPlans: () => void;
 }
 
 const sampleIngredients: Ingredient[] = [
-  { id: "ing_1", name: "鸡胸肉", spec: "500g", purchasePrice: 18, lossRate: 5, unit: "g", createdAt: new Date().toISOString() },
-  { id: "ing_2", name: "大米", spec: "5kg", purchasePrice: 35, lossRate: 0, unit: "g", createdAt: new Date().toISOString() },
-  { id: "ing_3", name: "鸡蛋", spec: "个", purchasePrice: 1.2, lossRate: 2, unit: "个", createdAt: new Date().toISOString() },
-  { id: "ing_4", name: "西兰花", spec: "500g", purchasePrice: 6, lossRate: 15, unit: "g", createdAt: new Date().toISOString() },
-  { id: "ing_5", name: "胡萝卜", spec: "500g", purchasePrice: 3, lossRate: 10, unit: "g", createdAt: new Date().toISOString() },
-  { id: "ing_6", name: "食用油", spec: "5L", purchasePrice: 70, lossRate: 0, unit: "ml", createdAt: new Date().toISOString() },
-  { id: "ing_7", name: "生抽", spec: "500ml", purchasePrice: 12, lossRate: 0, unit: "ml", createdAt: new Date().toISOString() },
-  { id: "ing_8", name: "米饭盒", spec: "个", purchasePrice: 0.5, lossRate: 0, unit: "个", createdAt: new Date().toISOString() },
+  { id: "ing_1", name: "鸡胸肉", purchaseQty: 500, purchaseUnit: "g" as PurchaseUnit, purchasePrice: 18, lossRate: 5, useUnit: "g" as UseUnit, createdAt: new Date().toISOString() },
+  { id: "ing_2", name: "大米", purchaseQty: 5, purchaseUnit: "kg" as PurchaseUnit, purchasePrice: 35, lossRate: 0, useUnit: "g" as UseUnit, createdAt: new Date().toISOString() },
+  { id: "ing_3", name: "鸡蛋", purchaseQty: 30, purchaseUnit: "个" as PurchaseUnit, purchasePrice: 36, lossRate: 2, useUnit: "个" as UseUnit, createdAt: new Date().toISOString() },
+  { id: "ing_4", name: "西兰花", purchaseQty: 500, purchaseUnit: "g" as PurchaseUnit, purchasePrice: 6, lossRate: 15, useUnit: "g" as UseUnit, createdAt: new Date().toISOString() },
+  { id: "ing_5", name: "胡萝卜", purchaseQty: 500, purchaseUnit: "g" as PurchaseUnit, purchasePrice: 3, lossRate: 10, useUnit: "g" as UseUnit, createdAt: new Date().toISOString() },
+  { id: "ing_6", name: "食用油", purchaseQty: 5, purchaseUnit: "L" as PurchaseUnit, purchasePrice: 70, lossRate: 0, useUnit: "ml" as UseUnit, createdAt: new Date().toISOString() },
+  { id: "ing_7", name: "生抽", purchaseQty: 500, purchaseUnit: "ml" as PurchaseUnit, purchasePrice: 12, lossRate: 0, useUnit: "ml" as UseUnit, createdAt: new Date().toISOString() },
+  { id: "ing_8", name: "米饭盒", purchaseQty: 1, purchaseUnit: "个" as PurchaseUnit, purchasePrice: 0.5, lossRate: 0, useUnit: "个" as UseUnit, createdAt: new Date().toISOString() },
 ];
 
 const sampleDishes: Dish[] = [
@@ -106,11 +118,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   dishIngredients: sampleDishIngredients,
   combos: sampleCombos,
   comboDishes: sampleComboDishes,
-  pricing: defaultPricing,
+  pricing: defaultPricingGroup,
   selectedDishId: sampleDishes[0]?.id ?? null,
   selectedComboId: sampleCombos[0]?.id ?? null,
   savedPlans: [],
   searchKeyword: "",
+  searchField: "all",
+  loadedPlanId: null,
+  loadedPlanVersion: 1,
 
   setActiveTab: (tab) => set({ activeTab: tab }),
 
@@ -230,15 +245,28 @@ export const useAppStore = create<AppState>((set, get) => ({
       comboDishes: s.comboDishes.filter((cd) => cd.id !== id),
     })),
 
-  setPricing: (pricing) =>
-    set((s) => ({ pricing: { ...s.pricing, ...pricing } })),
+  setPricing: (channel, partial) =>
+    set((s) => ({
+      pricing: {
+        ...s.pricing,
+        [channel]: { ...s.pricing[channel], ...partial },
+      },
+    })),
 
-  saveCurrentPlan: (name, keywords) => {
+  saveCurrentPlan: (name, keywords, asNewVersion = false) => {
     const s = get();
+    const shouldNew = asNewVersion || !s.loadedPlanId;
+    const basePlanId = shouldNew ? s.loadedPlanId ?? undefined : s.loadedPlanId;
+    const version = shouldNew
+      ? (s.loadedPlanId ? s.loadedPlanVersion + 1 : 1)
+      : s.loadedPlanVersion;
+
     const plan: Plan = {
-      id: genId(),
+      id: shouldNew ? genId() : s.loadedPlanId ?? genId(),
       name,
       keywords,
+      version,
+      basePlanId,
       ingredients: s.ingredients,
       dishes: s.dishes,
       dishIngredients: s.dishIngredients,
@@ -248,7 +276,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       savedAt: new Date().toISOString(),
     };
     const plans = savePlan(plan);
-    set({ savedPlans: plans });
+    set({
+      savedPlans: plans,
+      loadedPlanId: plan.id,
+      loadedPlanVersion: plan.version,
+    });
     return plan;
   },
   loadPlan: (plan) =>
@@ -261,6 +293,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       pricing: plan.pricing,
       selectedDishId: plan.dishes[0]?.id ?? null,
       selectedComboId: plan.combos[0]?.id ?? null,
+      loadedPlanId: plan.id,
+      loadedPlanVersion: plan.version,
     }),
   deleteSavedPlan: (id) => {
     const plans = deletePlan(id);
@@ -268,9 +302,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setSearchKeyword: (kw) => set({ searchKeyword: kw }),
+  setSearchField: (f) => set({ searchField: f }),
   refreshPlans: () => set({ savedPlans: loadPlans() }),
   doSearchPlans: () => {
-    const kw = get().searchKeyword;
-    set({ savedPlans: searchPlans(kw) });
+    const { searchKeyword: kw, searchField: field } = get();
+    set({ savedPlans: searchPlans(kw, field) });
   },
 }));

@@ -1,10 +1,14 @@
+export type UseUnit = "g" | "ml" | "个";
+export type PurchaseUnit = "g" | "kg" | "ml" | "L" | "个";
+
 export interface Ingredient {
   id: string;
   name: string;
-  spec: string;
+  purchaseQty: number;
+  purchaseUnit: PurchaseUnit;
   purchasePrice: number;
   lossRate: number;
-  unit: string;
+  useUnit: UseUnit;
   createdAt: string;
 }
 
@@ -36,23 +40,33 @@ export interface ComboDish {
   portions: number;
 }
 
-export interface Pricing {
+export interface PricingPlan {
   grossMarginRate: number;
   platformFeeRate: number;
   packagingFee: number;
   couponAmount: number;
 }
 
+export interface PricingGroup {
+  dineIn: PricingPlan;
+  selfDelivery: PricingPlan;
+  platformDelivery: PricingPlan;
+}
+
+export type PricingChannel = keyof PricingGroup;
+
 export interface Plan {
   id: string;
   name: string;
   keywords: string;
+  version: number;
+  basePlanId?: string;
   ingredients: Ingredient[];
   dishes: Dish[];
   dishIngredients: DishIngredient[];
   combos: Combo[];
   comboDishes: ComboDish[];
-  pricing: Pricing;
+  pricing: PricingGroup;
   savedAt: string;
 }
 
@@ -62,11 +76,12 @@ export interface DishCostDetail {
   ingredients: Array<{
     ingredientId: string;
     ingredientName: string;
-    unit: string;
-    spec: string;
+    useUnit: UseUnit;
+    purchaseSpecText: string;
     quantity: number;
-    unitPrice: number;
-    effectivePrice: number;
+    purchaseUnitPrice: number;
+    useUnitPrice: number;
+    effectiveUnitPrice: number;
     cost: number;
   }>;
   totalCost: number;
@@ -94,6 +109,15 @@ export interface PriceAnalysis {
   profitRate: number;
   costRatio: number;
   comboCost: number;
+  packagingFee: number;
+  platformFee: number;
+  couponAmount: number;
+}
+
+export interface PricingAnalysisGroup {
+  dineIn: PriceAnalysis;
+  selfDelivery: PriceAnalysis;
+  platformDelivery: PriceAnalysis;
 }
 
 export type TabKey =
@@ -102,3 +126,5 @@ export type TabKey =
   | "combos"
   | "pricing"
   | "export";
+
+export type PlanFilterField = "all" | "combo" | "dish" | "ingredient" | "name";

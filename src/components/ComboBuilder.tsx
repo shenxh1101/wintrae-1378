@@ -94,9 +94,7 @@ export default function ComboBuilder() {
           <h2 className="font-serif text-xl font-bold text-gray-800">
             套餐组合
           </h2>
-          <p className="text-sm text-gray-500">
-            共 {combos.length} 个套餐
-          </p>
+          <p className="text-sm text-gray-500">共 {combos.length} 个套餐</p>
         </div>
       </div>
 
@@ -165,7 +163,9 @@ export default function ComboBuilder() {
                     >
                       <div className="flex items-start justify-between">
                         <div className="flex-1 min-w-0">
-                          <p className="font-semibold truncate">{combo.name}</p>
+                          <p className="font-semibold truncate">
+                            {combo.name}
+                          </p>
                           {combo.description && (
                             <p
                               className={`text-xs mt-0.5 truncate ${
@@ -230,7 +230,10 @@ export default function ComboBuilder() {
                           >
                             取消
                           </button>
-                          <button className="btn-primary" onClick={saveEditCombo}>
+                          <button
+                            className="btn-primary"
+                            onClick={saveEditCombo}
+                          >
                             保存
                           </button>
                         </div>
@@ -298,31 +301,37 @@ export default function ComboBuilder() {
                     <h4 className="font-semibold text-gray-800">套餐菜品</h4>
                   </div>
 
-                  <div className="flex gap-2 mb-4 p-3 bg-cream-50 rounded-xl">
+                  <div className="flex gap-2 mb-4 p-3 bg-cream-50 rounded-xl flex-wrap">
                     <select
-                      className="input flex-1"
+                      className="input flex-1 min-w-[220px]"
                       value={selectedDishId}
                       onChange={(e) => setSelectedDishId(e.target.value)}
                     >
-                      <option value="">选择菜品...</option>
+                      <option value="">选择菜品添加到套餐...</option>
                       {dishes
                         .filter((d) => !usedDishIds.has(d.id))
                         .map((d) => (
                           <option key={d.id} value={d.id}>
-                            {d.name} - {formatCurrency(dishCostMap.get(d.id)?.totalCost ?? 0)}
+                            {d.name} — 单份{" "}
+                            {formatCurrency(
+                              dishCostMap.get(d.id)?.totalCost ?? 0
+                            )}
                           </option>
                         ))}
                     </select>
-                    <input
-                      type="number"
-                      className="input w-28"
-                      placeholder="份数"
-                      min="1"
-                      value={newPortions || ""}
-                      onChange={(e) =>
-                        setNewPortions(parseInt(e.target.value) || 1)
-                      }
-                    />
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        className="input w-24"
+                        placeholder="份数"
+                        min="1"
+                        value={newPortions || ""}
+                        onChange={(e) =>
+                          setNewPortions(parseInt(e.target.value) || 1)
+                        }
+                      />
+                      <span className="text-sm text-gray-500">份</span>
+                    </div>
                     <button
                       className="btn-primary whitespace-nowrap"
                       onClick={handleAddDish}
@@ -345,10 +354,15 @@ export default function ComboBuilder() {
                             单份成本
                           </th>
                           <th className="text-right px-4 py-2.5 font-semibold">
+                            占比
+                          </th>
+                          <th className="text-right px-4 py-2.5 font-semibold">
                             小计
                           </th>
-                          <th className="text-center px-4 py-2.5 font-semibold w-16">
-                            操作
+                          <th
+                            className="text-center px-4 py-2.5 font-semibold w-12"
+                          >
+                            ✕
                           </th>
                         </tr>
                       </thead>
@@ -356,7 +370,7 @@ export default function ComboBuilder() {
                         {!comboCost || comboCost.dishes.length === 0 ? (
                           <tr>
                             <td
-                              colSpan={5}
+                              colSpan={6}
                               className="text-center py-8 text-gray-400"
                             >
                               还未添加菜品，请在上方选择菜品并设置份数
@@ -369,6 +383,8 @@ export default function ComboBuilder() {
                                 c.comboId === selectedComboId &&
                                 c.dishId === dishDetail.dishId
                             );
+                            const totalCost = comboCost.totalCost || 1;
+                            const ratio = dishDetail.totalCost / totalCost;
                             return (
                               <tr
                                 key={dishDetail.dishId}
@@ -399,6 +415,21 @@ export default function ComboBuilder() {
                                 <td className="px-4 py-2.5 text-right text-gray-600">
                                   {formatCurrency(dishDetail.unitCost)}
                                 </td>
+                                <td className="px-4 py-2.5 text-right">
+                                  <div className="flex items-center justify-end gap-1.5">
+                                    <div className="w-12 h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                                      <div
+                                        className="h-full bg-brand-500 rounded-full"
+                                        style={{
+                                          width: `${Math.min(ratio * 100, 100)}%`,
+                                        }}
+                                      />
+                                    </div>
+                                    <span className="text-xs text-gray-500 w-10 text-right">
+                                      {(ratio * 100).toFixed(0)}%
+                                    </span>
+                                  </div>
+                                </td>
                                 <td className="px-4 py-2.5 text-right font-semibold text-brand-600">
                                   {formatCurrency(dishDetail.totalCost)}
                                 </td>
@@ -409,7 +440,7 @@ export default function ComboBuilder() {
                                       if (cd) removeComboDish(cd.id);
                                     }}
                                   >
-                                    <Trash2 size={14} />
+                                    <Trash2 size={13} />
                                   </button>
                                 </td>
                               </tr>

@@ -7,6 +7,11 @@ import {
   Percent,
   Banknote,
   PieChart,
+  Store,
+  Bike,
+  Smartphone,
+  Crown,
+  Star,
 } from "lucide-react";
 import { useAppStore } from "@/store";
 import {
@@ -14,10 +19,56 @@ import {
   formatPercent,
   calcAllDishCosts,
   calcComboCost,
-  calcPriceAnalysis,
+  calcAllPricingAnalyses,
 } from "@/utils/calculator";
+import type { PricingChannel, PricingAnalysisGroup } from "@/types";
+
+interface ChannelMeta {
+  key: PricingChannel;
+  label: string;
+  sub: string;
+  Icon: typeof Store;
+  accent: string;
+  ring: string;
+  bg: string;
+  text: string;
+}
+
+const channels: ChannelMeta[] = [
+  {
+    key: "dineIn",
+    label: "堂食",
+    sub: "Dine In · 到店消费",
+    Icon: Store,
+    accent: "from-emerald-500 to-emerald-700",
+    ring: "ring-emerald-400",
+    bg: "bg-emerald-50",
+    text: "text-emerald-600",
+  },
+  {
+    key: "selfDelivery",
+    label: "自营外卖",
+    sub: "Self Delivery · 自配送",
+    Icon: Bike,
+    accent: "from-sky-500 to-blue-600",
+    ring: "ring-sky-400",
+    bg: "bg-sky-50",
+    text: "text-sky-600",
+  },
+  {
+    key: "platformDelivery",
+    label: "平台外卖",
+    sub: "Platform · 美团/饿了么",
+    Icon: Smartphone,
+    accent: "from-brand-500 to-brand-700",
+    ring: "ring-brand-400",
+    bg: "bg-brand-50",
+    text: "text-brand-600",
+  },
+];
 
 export default function PricePreview() {
+  const state = useAppStore();
   const {
     combos,
     dishes,
@@ -27,7 +78,7 @@ export default function PricePreview() {
     selectedComboId,
     pricing,
     setPricing,
-  } = useAppStore();
+  } = state;
 
   const selectedCombo = combos.find((c) => c.id === selectedComboId);
 
@@ -41,29 +92,22 @@ export default function PricePreview() {
     return calcComboCost(selectedCombo, comboDishes, dishCostMap);
   }, [selectedCombo, comboDishes, dishCostMap]);
 
-  const analysis = useMemo(() => {
+  const analyses: PricingAnalysisGroup | null = useMemo(() => {
     if (!comboCostDetail) return null;
-    return calcPriceAnalysis(comboCostDetail.totalCost, pricing);
+    return calcAllPricingAnalyses(comboCostDetail.totalCost, pricing);
   }, [comboCostDetail, pricing]);
 
-  const profitScenarios = useMemo(() => {
-    if (!analysis) return [];
-    return [-10, -5, 0, 5, 10, 15, 20].map((delta) => {
-      const adjPrice = analysis.suggestedPrice * (1 + delta / 100);
-      const pf = pricing.platformFeeRate / 100;
-      const takeHome = adjPrice * (1 - pf) - pricing.packagingFee;
-      const profit = takeHome - analysis.comboCost - pricing.couponAmount;
-      const profitRate = adjPrice > 0 ? profit / adjPrice : 0;
-      return {
-        delta,
-        adjPrice,
-        profit,
-        profitRate,
-      };
+  const bestChannel = useMemo(() => {
+    if (!analyses) return null;
+    let best: { ch: PricingChannel; profit: number } | null = null;
+    (Object.keys(analyses) as PricingChannel[]).forEach((ch) => {
+      const p = analyses[ch].profit;
+      if (!best || p > best.profit) best = { ch, profit: p };
     });
-  }, [analysis, pricing]);
+    return best;
+  }, [analyses]);
 
-  if (!selectedCombo) {
+  if (!selectedCombo || !comboCostDetail || !analyses) {
     return (
       <div className="card h-full flex flex-col items-center justify-center py-20 text-gray-400 animate-fade-in-up">
         <Calculator size={48} className="mb-3 opacity-40" />
@@ -74,334 +118,405 @@ export default function PricePreview() {
 
   return (
     <div className="space-y-5 animate-fade-in-up">
-      <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded-xl bg-brand-100 text-brand-600 flex items-center justify-center">
-          <Calculator size={22} />
-        </div>
-        <div>
-          <h2 className="font-serif text-xl font-bold text-gray-800">
-            报价预览
-          </h2>
-          <p className="text-sm text-gray-500">
-            当前套餐：{selectedCombo.name}
-          </p>
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-brand-100 text-brand-600 flex items-center justify-center">
+            <Calculator size={22} />
+          </div>
+          <div>
+            <h2 className="font-serif text-xl font-bold text-gray-800">
+              报价预览 · 三渠道对比
+            </h2>
+            <p className="text-sm text-gray-500">
+              当前套餐：{selectedCombo.name} · 食材成本{" "}
+              {formatCurrency(comboCostDetail.totalCost)} ·{" "}
+              {comboCostDetail.totalPortions}份
+              {bestChannel && (
+                <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-xs font-medium">
+                  <Crown size={12} /> 推荐：
+                  {channels.find((c) => c.key === bestChannel.ch)?.label} 利润最高
+                </span>
+              )}
+            </p>
+          </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-12 gap-5">
-        <div className="col-span-5 space-y-5">
-          <div className="card">
-            <h3 className="font-semibold text-gray-800 mb-4 flex items-center gap-2">
-              <Percent size={18} className="text-brand-500" /> 定价参数
-            </h3>
-            <div className="space-y-5">
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="label mb-0 flex items-center gap-1.5">
-                    <TrendingUp size={14} className="text-brand-500" />
-                    毛利率目标
-                  </label>
-                  <span className="text-sm font-bold text-brand-600">
-                    {pricing.grossMarginRate}%
+      <div className="grid grid-cols-3 gap-4">
+        {channels.map((ch) => {
+          const plan = pricing[ch.key];
+          const ana = analyses[ch.key];
+          const isBest = bestChannel?.ch === ch.key;
+          const { Icon } = ch;
+          return (
+            <div
+              key={ch.key}
+              className={`rounded-2xl overflow-hidden border-2 transition-all ${
+                isBest
+                  ? `border-transparent ring-2 ${ch.ring} ring-offset-2 shadow-hover scale-[1.02]`
+                  : "border-gray-100 bg-white shadow-card"
+              }`}
+            >
+              <div className={`stat-card bg-gradient-to-br ${ch.accent} relative`}>
+                {isBest && (
+                  <div className="absolute top-3 right-3 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/25 text-xs font-semibold">
+                    <Star size={12} fill="currentColor" /> 最优
+                  </div>
+                )}
+                <div className="flex items-center gap-2 text-white/90 text-sm">
+                  <Icon size={16} /> {ch.label}
+                  <span className="opacity-75 text-xs">· {ch.sub.split("·")[1]?.trim()}</span>
+                </div>
+                <div className="mt-3 flex items-end justify-between gap-4">
+                  <div>
+                    <p className="text-white/75 text-xs">💰 建议售价</p>
+                    <p className="text-3xl font-bold font-serif leading-none mt-1">
+                      {formatCurrency(ana.suggestedPrice)}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-white/75 text-xs">📈 利润 / 利润率</p>
+                    <p className="text-2xl font-bold font-serif leading-none mt-1">
+                      {formatCurrency(ana.profit)}
+                    </p>
+                    <p className="text-white/75 text-xs mt-0.5">
+                      {formatPercent(ana.profitRate)}
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-3 flex items-center justify-between text-xs text-white/80">
+                  <span>
+                    🏦 到手：{formatCurrency(ana.platformTakeHome)}
+                  </span>
+                  <span>
+                    📦 成本占比：{formatPercent(ana.costRatio)}
                   </span>
                 </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="80"
-                  value={pricing.grossMarginRate}
-                  onChange={(e) =>
-                    setPricing({
-                      grossMarginRate: parseFloat(e.target.value),
-                    })
-                  }
-                  className="w-full h-2 bg-gray-200 rounded-full appearance-none cursor-pointer accent-brand-500"
-                />
-                <div className="flex justify-between text-xs text-gray-400 mt-1">
-                  <span>0%</span>
-                  <span>40%</span>
-                  <span>80%</span>
-                </div>
               </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="label mb-0 flex items-center gap-1.5">
-                    <Banknote size={14} className="text-brand-500" />
-                    平台抽成
-                  </label>
-                  <span className="text-sm font-bold text-brand-600">
-                    {pricing.platformFeeRate}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="40"
-                  value={pricing.platformFeeRate}
-                  onChange={(e) =>
-                    setPricing({
-                      platformFeeRate: parseFloat(e.target.value),
-                    })
-                  }
-                  className="w-full h-2 bg-gray-200 rounded-full appearance-none cursor-pointer accent-brand-500"
-                />
-                <div className="flex justify-between text-xs text-gray-400 mt-1">
-                  <span>0%</span>
-                  <span>20%</span>
-                  <span>40%</span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
+              <div className="p-4 space-y-3 bg-white">
                 <div>
-                  <label className="label flex items-center gap-1.5">
-                    <Package size={14} className="text-brand-500" />
-                    包装费 (元)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="0"
-                    className="input"
-                    value={pricing.packagingFee}
-                    onChange={(e) =>
-                      setPricing({
-                        packagingFee: parseFloat(e.target.value) || 0,
-                      })
-                    }
-                  />
-                </div>
-                <div>
-                  <label className="label flex items-center gap-1.5">
-                    <Ticket size={14} className="text-brand-500" />
-                    优惠券 (元)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="0"
-                    className="input"
-                    value={pricing.couponAmount}
-                    onChange={(e) =>
-                      setPricing({
-                        couponAmount: parseFloat(e.target.value) || 0,
-                      })
-                    }
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="card">
-            <h3 className="font-semibold text-gray-800 mb-4 flex items-center gap-2">
-              <PieChart size={18} className="text-brand-500" /> 成本构成
-            </h3>
-            {analysis && (
-              <div className="space-y-3">
-                <div>
-                  <div className="flex justify-between text-sm mb-1">
-                    <span className="text-gray-600">食材成本</span>
-                    <span className="font-semibold text-gray-800">
-                      {formatCurrency(analysis.comboCost)}
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-medium text-gray-600 flex items-center gap-1">
+                      <Percent size={12} className={ch.text} /> 毛利率目标
+                    </label>
+                    <span className={`text-xs font-bold ${ch.text}`}>
+                      {plan.grossMarginRate}%
                     </span>
                   </div>
-                  <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-brand-500 rounded-full transition-all duration-500"
-                      style={{
-                        width: `${Math.min(analysis.costRatio * 100, 100)}%`,
-                      }}
+                  <input
+                    type="range"
+                    min="0"
+                    max="80"
+                    value={plan.grossMarginRate}
+                    onChange={(e) =>
+                      setPricing(ch.key, {
+                        grossMarginRate: parseFloat(e.target.value),
+                      })
+                    }
+                    className="w-full h-1.5 bg-gray-200 rounded-full appearance-none cursor-pointer accent-current"
+                    style={
+                      {
+                        // @ts-ignore
+                        "--tw-accent": "currentColor",
+                      } as React.CSSProperties
+                    }
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-medium text-gray-600 flex items-center gap-1">
+                      <Banknote size={12} className={ch.text} /> 平台/佣金抽成
+                    </label>
+                    <span className={`text-xs font-bold ${ch.text}`}>
+                      {plan.platformFeeRate}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="40"
+                    value={plan.platformFeeRate}
+                    onChange={(e) =>
+                      setPricing(ch.key, {
+                        platformFeeRate: parseFloat(e.target.value),
+                      })
+                    }
+                    className="w-full h-1.5 bg-gray-200 rounded-full appearance-none cursor-pointer"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-xs font-medium text-gray-600 flex items-center gap-1 mb-1">
+                      <Package size={12} className={ch.text} /> 包装费
+                    </label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      className="input py-1.5 text-sm"
+                      value={plan.packagingFee}
+                      onChange={(e) =>
+                        setPricing(ch.key, {
+                          packagingFee: parseFloat(e.target.value) || 0,
+                        })
+                      }
                     />
                   </div>
-                  <p className="text-xs text-gray-400 mt-1">
-                    占售价 {formatPercent(analysis.costRatio)}
-                  </p>
+                  <div>
+                    <label className="text-xs font-medium text-gray-600 flex items-center gap-1 mb-1">
+                      <Ticket size={12} className={ch.text} /> 优惠券
+                    </label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      className="input py-1.5 text-sm"
+                      value={plan.couponAmount}
+                      onChange={(e) =>
+                        setPricing(ch.key, {
+                          couponAmount: parseFloat(e.target.value) || 0,
+                        })
+                      }
+                    />
+                  </div>
                 </div>
-                <div>
-                  <div className="flex justify-between text-sm mb-1">
+
+                <div className={`mt-2 p-2.5 rounded-xl ${ch.bg} text-xs space-y-1`}>
+                  <div className="flex justify-between">
+                    <span className="text-gray-600">套餐食材成本</span>
+                    <span className="font-semibold text-gray-800">
+                      {formatCurrency(ana.comboCost)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
                     <span className="text-gray-600">包装费</span>
                     <span className="font-semibold text-gray-800">
-                      {formatCurrency(pricing.packagingFee)}
+                      {formatCurrency(ana.packagingFee)}
                     </span>
                   </div>
-                  <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-accent-500 rounded-full transition-all duration-500"
-                      style={{
-                        width: `${Math.min(
-                          (pricing.packagingFee / (analysis.suggestedPrice || 1)) * 100,
-                          100
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-                <div>
-                  <div className="flex justify-between text-sm mb-1">
+                  <div className="flex justify-between">
                     <span className="text-gray-600">平台抽成</span>
                     <span className="font-semibold text-gray-800">
-                      {formatCurrency(
-                        analysis.suggestedPrice * (pricing.platformFeeRate / 100)
-                      )}
+                      {formatCurrency(ana.platformFee)}
                     </span>
                   </div>
-                  <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-gray-400 rounded-full transition-all duration-500"
-                      style={{
-                        width: `${pricing.platformFeeRate}%`,
-                      }}
-                    />
+                  <div className="flex justify-between">
+                    <span className="text-gray-600">优惠券抵扣</span>
+                    <span className="font-semibold text-gray-800">
+                      -{formatCurrency(ana.couponAmount)}
+                    </span>
                   </div>
-                </div>
-                <div>
-                  <div className="flex justify-between text-sm mb-1">
-                    <span className="text-gray-600">预计利润</span>
+                  <div className="pt-1.5 mt-1.5 border-t border-white/70 flex justify-between">
+                    <span className="font-semibold text-gray-700">最终利润</span>
                     <span
-                      className={`font-semibold ${
-                        analysis.profit >= 0 ? "text-forest-500" : "text-red-500"
+                      className={`font-bold ${
+                        ana.profit >= 0 ? ch.text : "text-red-600"
                       }`}
                     >
-                      {formatCurrency(analysis.profit)}
+                      {formatCurrency(ana.profit)} ({formatPercent(ana.profitRate)})
                     </span>
-                  </div>
-                  <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-500 ${
-                        analysis.profit >= 0 ? "bg-forest-500" : "bg-red-500"
-                      }`}
-                      style={{
-                        width: `${Math.min(
-                          Math.abs(analysis.profitRate) * 100,
-                          100
-                        )}%`,
-                      }}
-                    />
                   </div>
                 </div>
               </div>
-            )}
-          </div>
-        </div>
+            </div>
+          );
+        })}
+      </div>
 
-        <div className="col-span-7 space-y-5">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="stat-card bg-gradient-to-br from-brand-500 to-brand-700">
-              <p className="text-brand-100 text-sm">💰 建议售价</p>
-              <p className="text-4xl font-bold font-serif mt-2">
-                {formatCurrency(analysis?.suggestedPrice ?? 0)}
-              </p>
-              <p className="text-xs text-brand-200 mt-2">
-                毛利率 {pricing.grossMarginRate}% + 平台抽成 {pricing.platformFeeRate}%
-              </p>
-            </div>
-            <div className="stat-card bg-gradient-to-br from-forest-500 to-forest-600">
-              <p className="text-green-100 text-sm">📈 预计利润</p>
-              <p className="text-4xl font-bold font-serif mt-2">
-                {formatCurrency(analysis?.profit ?? 0)}
-              </p>
-              <p className="text-xs text-green-200 mt-2">
-                利润率 {formatPercent(analysis?.profitRate ?? 0)}
-              </p>
-            </div>
-            <div className="stat-card bg-gradient-to-br from-accent-500 to-brand-600">
-              <p className="text-amber-100 text-sm">🏦 平台到手价</p>
-              <p className="text-4xl font-bold font-serif mt-2">
-                {formatCurrency(analysis?.platformTakeHome ?? 0)}
-              </p>
-              <p className="text-xs text-amber-100/80 mt-2">
-                扣除 {pricing.platformFeeRate}% 抽成和 {formatCurrency(pricing.packagingFee)} 包装费
-              </p>
-            </div>
-            <div className="stat-card bg-gradient-to-br from-gray-600 to-gray-800">
-              <p className="text-gray-300 text-sm">📦 套餐食材成本</p>
-              <p className="text-4xl font-bold font-serif mt-2">
-                {formatCurrency(comboCostDetail?.totalCost ?? 0)}
-              </p>
-              <p className="text-xs text-gray-400 mt-2">
-                {comboCostDetail?.totalPortions ?? 0} 份 · 单份{" "}
-                {formatCurrency(comboCostDetail?.avgCostPerPortion ?? 0)}
-              </p>
-            </div>
-          </div>
-
-          <div className="card">
+      <div className="grid grid-cols-12 gap-5">
+        <div className="col-span-5">
+          <div className="card h-full">
             <h3 className="font-semibold text-gray-800 mb-4 flex items-center gap-2">
-              <TrendingUp size={18} className="text-brand-500" /> 利润区间分析
-              <span className="text-xs font-normal text-gray-400 ml-2">
-                (相对建议售价浮动)
+              <PieChart size={18} className="text-brand-500" /> 成本构成对比
+              <span className="text-xs font-normal text-gray-400">
+                （以建议售价为基数）
               </span>
             </h3>
-            <div className="grid grid-cols-7 gap-2">
-              {profitScenarios.map((s) => {
-                const isZero = s.delta === 0;
-                const isPositive = s.profit >= 0;
+            <div className="space-y-4">
+              {channels.map((ch) => {
+                const ana = analyses[ch.key];
+                const { Icon } = ch;
                 return (
-                  <div
-                    key={s.delta}
-                    className={`text-center p-3 rounded-xl transition-all ${
-                      isZero
-                        ? "bg-brand-500 text-white shadow-hover scale-105"
-                        : "bg-gray-50 hover:bg-cream-50"
-                    }`}
-                  >
-                    <p
-                      className={`text-xs font-medium ${
-                        isZero ? "text-brand-100" : "text-gray-500"
-                      }`}
-                    >
-                      {s.delta > 0 ? `+${s.delta}` : s.delta}%
-                    </p>
-                    <p
-                      className={`text-lg font-bold mt-1 font-serif ${
-                        isZero
-                          ? "text-white"
-                          : isPositive
-                          ? "text-forest-500"
-                          : "text-red-500"
-                      }`}
-                    >
-                      {formatCurrency(s.profit)}
-                    </p>
-                    <p
-                      className={`text-xs mt-0.5 ${
-                        isZero ? "text-brand-100" : "text-gray-400"
-                      }`}
-                    >
-                      {formatCurrency(s.adjPrice)}
-                    </p>
+                  <div key={ch.key}>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <div className="flex items-center gap-1.5 text-sm font-medium text-gray-700">
+                        <Icon size={14} className={ch.text} /> {ch.label}
+                      </div>
+                      <span className="text-sm font-bold text-gray-800">
+                        {formatCurrency(ana.suggestedPrice)}
+                      </span>
+                    </div>
+                    <div className="h-6 rounded-lg overflow-hidden flex bg-gray-100">
+                      <div
+                        className="h-full bg-brand-500 transition-all flex items-center justify-end pr-1"
+                        style={{ width: `${Math.min(ana.costRatio * 100, 100)}%` }}
+                        title={`食材成本 ${formatPercent(ana.costRatio)}`}
+                      >
+                        {ana.costRatio > 0.12 && (
+                          <span className="text-[10px] text-white font-semibold">
+                            食{(ana.costRatio * 100).toFixed(0)}%
+                          </span>
+                        )}
+                      </div>
+                      {ana.packagingFee > 0 && (
+                        <div
+                          className="h-full bg-accent-500 transition-all flex items-center justify-center"
+                          style={{
+                            width: `${Math.min(
+                              (ana.packagingFee / (ana.suggestedPrice || 1)) * 100,
+                              100
+                            )}%`,
+                          }}
+                          title={`包装费 ${formatCurrency(ana.packagingFee)}`}
+                        >
+                          {ana.packagingFee / (ana.suggestedPrice || 1) > 0.05 && (
+                            <span className="text-[10px] text-white font-semibold">
+                              包
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {ana.platformFee > 0 && (
+                        <div
+                          className="h-full bg-gray-400 transition-all flex items-center justify-center"
+                          style={{
+                            width: `${Math.min(
+                              (ana.platformFee / (ana.suggestedPrice || 1)) * 100,
+                              100
+                            )}%`,
+                          }}
+                          title={`平台抽成 ${formatCurrency(ana.platformFee)}`}
+                        >
+                          {ana.platformFee / (ana.suggestedPrice || 1) > 0.06 && (
+                            <span className="text-[10px] text-white font-semibold">
+                              抽
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {ana.couponAmount > 0 && (
+                        <div
+                          className="h-full bg-purple-400 transition-all flex items-center justify-center"
+                          style={{
+                            width: `${Math.min(
+                              (ana.couponAmount / (ana.suggestedPrice || 1)) * 100,
+                              100
+                            )}%`,
+                          }}
+                        >
+                          {ana.couponAmount / (ana.suggestedPrice || 1) > 0.05 && (
+                            <span className="text-[10px] text-white font-semibold">
+                              券
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <div
+                        className={`h-full transition-all flex items-center justify-end pr-1 ${
+                          ana.profit >= 0 ? "bg-forest-500" : "bg-red-500"
+                        }`}
+                        style={{
+                          width: `${(() => {
+                            const pct = (v: number) => (v / (ana.suggestedPrice || 1)) * 100;
+                            const used = ana.costRatio * 100 + pct(ana.packagingFee) + pct(ana.platformFee) + pct(ana.couponAmount);
+                            return Math.max(Math.min(ana.profitRate * 100, 100 - used), 0);
+                          })()}%`,
+                          flex: 1,
+                        }}
+                      >
+                        <span className="text-[10px] text-white font-semibold ml-1">
+                          利{(ana.profitRate * 100).toFixed(0)}%
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 );
               })}
+              <div className="flex flex-wrap gap-x-4 gap-y-2 pt-2 border-t border-gray-100 text-xs">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded bg-brand-500" /> 食材
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded bg-accent-500" /> 包装
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded bg-gray-400" /> 抽成
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded bg-purple-400" /> 优惠券
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded bg-forest-500" /> 利润
+                </div>
+              </div>
             </div>
           </div>
+        </div>
 
-          <div className="card">
-            <h3 className="font-semibold text-gray-800 mb-4">套餐明细</h3>
+        <div className="col-span-7">
+          <div className="card h-full">
+            <h3 className="font-semibold text-gray-800 mb-4 flex items-center gap-2">
+              <TrendingUp size={18} className="text-brand-500" /> 套餐菜品明细
+            </h3>
             <div className="space-y-2">
-              {comboCostDetail?.dishes.map((d) => (
+              {comboCostDetail.dishes.map((d) => (
                 <div
                   key={d.dishId}
-                  className="flex items-center justify-between py-2 px-3 bg-gray-50/70 rounded-lg"
+                  className="flex items-center justify-between py-2.5 px-3 bg-gray-50/70 rounded-lg hover:bg-cream-50 transition-colors"
                 >
                   <div className="flex items-center gap-3">
-                    <span className="w-7 h-7 bg-brand-100 text-brand-600 rounded-full flex items-center justify-center text-sm font-semibold">
+                    <span className="w-8 h-8 bg-brand-100 text-brand-600 rounded-full flex items-center justify-center text-sm font-bold">
                       {d.portions}
                     </span>
                     <div>
                       <p className="font-medium text-gray-800">{d.dishName}</p>
                       <p className="text-xs text-gray-400">
-                        单份 {formatCurrency(d.unitCost)}
+                        单份 {formatCurrency(d.unitCost)} × {d.portions}份
                       </p>
                     </div>
                   </div>
-                  <p className="font-semibold text-brand-600">
-                    {formatCurrency(d.totalCost)}
-                  </p>
+                  <div className="text-right">
+                    <p className="font-bold text-brand-600">
+                      {formatCurrency(d.totalCost)}
+                    </p>
+                    <p className="text-xs text-gray-400">
+                      占套餐 {formatPercent(d.totalCost / (comboCostDetail.totalCost || 1))}
+                    </p>
+                  </div>
                 </div>
               ))}
+            </div>
+
+            <div className="mt-4 p-4 rounded-2xl bg-gradient-to-r from-cream-100 to-cream-50">
+              <div className="grid grid-cols-4 gap-4 text-center">
+                <div>
+                  <p className="text-xs text-gray-500">套餐食材成本</p>
+                  <p className="text-xl font-bold text-brand-600 font-serif mt-1">
+                    {formatCurrency(comboCostDetail.totalCost)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500">总份数</p>
+                  <p className="text-xl font-bold text-gray-800 font-serif mt-1">
+                    {comboCostDetail.totalPortions}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500">单份平均成本</p>
+                  <p className="text-xl font-bold text-forest-500 font-serif mt-1">
+                    {formatCurrency(comboCostDetail.avgCostPerPortion)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500">菜品数</p>
+                  <p className="text-xl font-bold text-gray-800 font-serif mt-1">
+                    {comboCostDetail.dishes.length}
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
         </div>

@@ -4,6 +4,8 @@ import { useAppStore } from "@/store";
 import {
   formatCurrency,
   calcDishCost,
+  buildPurchaseSpecText,
+  formatNumber,
 } from "@/utils/calculator";
 
 export default function DishRecipe() {
@@ -37,10 +39,6 @@ export default function DishRecipe() {
     return calcDishCost(selectedDish, dishIngredients, ingredients);
   }, [selectedDish, dishIngredients, ingredients]);
 
-  const currentDishIngredients = dishIngredients.filter(
-    (di) => di.dishId === selectedDishId
-  );
-
   const handleAddDish = () => {
     if (!newDishName.trim()) return;
     addDish({ name: newDishName, description: newDishDesc });
@@ -70,6 +68,10 @@ export default function DishRecipe() {
     setNewQuantity(0);
   };
 
+  const selectedIngredient = ingredients.find(
+    (i) => i.id === selectedIngredientId
+  );
+
   return (
     <div className="animate-fade-in-up">
       <div className="flex items-center gap-3 mb-5">
@@ -80,9 +82,7 @@ export default function DishRecipe() {
           <h2 className="font-serif text-xl font-bold text-gray-800">
             菜品配方
           </h2>
-          <p className="text-sm text-gray-500">
-            共 {dishes.length} 道菜
-          </p>
+          <p className="text-sm text-gray-500">共 {dishes.length} 道菜</p>
         </div>
       </div>
 
@@ -161,6 +161,18 @@ export default function DishRecipe() {
                               {dish.description}
                             </p>
                           )}
+                          <p
+                            className={`text-xs mt-1 ${
+                              isActive ? "text-brand-100" : "text-gray-400"
+                            }`}
+                          >
+                            {
+                              dishIngredients.filter(
+                                (di) => di.dishId === dish.id
+                              ).length
+                            }{" "}
+                            种食材
+                          </p>
                         </div>
                         <span
                           className={`text-sm font-bold ml-2 ${
@@ -203,7 +215,10 @@ export default function DishRecipe() {
                           onChange={(e) => setEditDesc(e.target.value)}
                         />
                         <div className="flex gap-2">
-                          <button className="btn-ghost" onClick={() => setEditingDishId(null)}>
+                          <button
+                            className="btn-ghost"
+                            onClick={() => setEditingDishId(null)}
+                          >
                             取消
                           </button>
                           <button className="btn-primary" onClick={saveEditDish}>
@@ -227,10 +242,7 @@ export default function DishRecipe() {
                   <div className="flex items-center gap-2">
                     {editingDishId !== selectedDish.id && (
                       <>
-                        <button
-                          className="btn-ghost"
-                          onClick={startEditDish}
-                        >
+                        <button className="btn-ghost" onClick={startEditDish}>
                           <Pencil size={14} /> 编辑
                         </button>
                         <button
@@ -258,38 +270,66 @@ export default function DishRecipe() {
                   <div>
                     <p className="text-sm text-gray-600">食材种类</p>
                     <p className="text-3xl font-bold text-gray-800 font-serif mt-1">
-                      {currentDishIngredients.length} <span className="text-lg font-normal text-gray-500">种</span>
+                      {dishCost?.ingredients.length ?? 0}{" "}
+                      <span className="text-lg font-normal text-gray-500">
+                        种
+                      </span>
                     </p>
                   </div>
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <h4 className="font-semibold text-gray-800">配方明细</h4>
-                  </div>
+                  <h4 className="font-semibold text-gray-800 mb-3">
+                    配方明细
+                  </h4>
 
-                  <div className="flex gap-2 mb-4 p-3 bg-cream-50 rounded-xl">
+                  <div className="flex gap-2 mb-4 p-3 bg-cream-50 rounded-xl flex-wrap">
                     <select
-                      className="input flex-1"
+                      className="input flex-1 min-w-[180px]"
                       value={selectedIngredientId}
                       onChange={(e) => setSelectedIngredientId(e.target.value)}
                     >
                       <option value="">选择食材...</option>
                       {ingredients.map((ing) => (
                         <option key={ing.id} value={ing.id}>
-                          {ing.name} ({ing.spec}) - {formatCurrency(ing.purchasePrice)}
+                          {ing.name} ({buildPurchaseSpecText(ing.purchaseQty, ing.purchaseUnit)}
+                          · 损后 {formatCurrency(ing.useUnit === "个" ? ing.purchasePrice / ing.purchaseQty / (1 - ing.lossRate / 100) : 0)}/
+                          {ing.useUnit})
                         </option>
                       ))}
                     </select>
-                    <input
-                      type="number"
-                      className="input w-32"
-                      placeholder="用量"
-                      value={newQuantity || ""}
-                      onChange={(e) =>
-                        setNewQuantity(parseFloat(e.target.value) || 0)
-                      }
-                    />
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        step="0.1"
+                        className="input w-28"
+                        placeholder="用量"
+                        value={newQuantity || ""}
+                        onChange={(e) =>
+                          setNewQuantity(parseFloat(e.target.value) || 0)
+                        }
+                      />
+                      <span className="text-sm text-gray-500">
+                        {selectedIngredient?.useUnit || ""}
+                      </span>
+                    </div>
+                    {selectedIngredient && newQuantity > 0 && (
+                      <div className="text-xs text-gray-500 flex items-center">
+                        ≈{" "}
+                        <span className="text-brand-600 font-semibold ml-1">
+                          {formatCurrency(
+                            (calcDishCost(selectedDish, [
+                              {
+                                id: "_",
+                                dishId: selectedDish.id,
+                                ingredientId: selectedIngredient.id,
+                                quantity: newQuantity,
+                              },
+                            ], ingredients).totalCost)
+                          )}
+                        </span>
+                      </div>
+                    )}
                     <button
                       className="btn-primary whitespace-nowrap"
                       onClick={handleAddIngredient}
@@ -302,23 +342,28 @@ export default function DishRecipe() {
                     <table className="w-full text-sm">
                       <thead>
                         <tr className="bg-cream-100 text-gray-700">
-                          <th className="text-left px-4 py-2.5 font-semibold">
+                          <th className="text-left px-3 py-2.5 font-semibold">
                             食材
                           </th>
-                          <th className="text-right px-4 py-2.5 font-semibold">
+                          <th className="text-right px-3 py-2.5 font-semibold">
+                            采购规格
+                          </th>
+                          <th className="text-right px-3 py-2.5 font-semibold">
                             用量
                           </th>
-                          <th className="text-right px-4 py-2.5 font-semibold">
-                            采购单价
+                          <th className="text-right px-3 py-2.5 font-semibold">
+                            损后单价
                           </th>
-                          <th className="text-right px-4 py-2.5 font-semibold">
-                            损耗后单价
+                          <th className="text-right px-3 py-2.5 font-semibold">
+                            占比
                           </th>
-                          <th className="text-right px-4 py-2.5 font-semibold">
-                            小计
+                          <th className="text-right px-3 py-2.5 font-semibold">
+                            小计成本
                           </th>
-                          <th className="text-center px-4 py-2.5 font-semibold w-16">
-                            操作
+                          <th
+                            className="text-center px-3 py-2.5 font-semibold w-12"
+                          >
+                            ✕
                           </th>
                         </tr>
                       </thead>
@@ -326,7 +371,7 @@ export default function DishRecipe() {
                         {!dishCost || dishCost.ingredients.length === 0 ? (
                           <tr>
                             <td
-                              colSpan={6}
+                              colSpan={7}
                               className="text-center py-8 text-gray-400"
                             >
                               还未添加食材，请在上方选择食材并输入用量
@@ -339,21 +384,28 @@ export default function DishRecipe() {
                                 d.dishId === selectedDishId &&
                                 d.ingredientId === ingDetail.ingredientId
                             );
+                            const totalCost = dishCost.totalCost || 1;
+                            const ratio = ingDetail.cost / totalCost;
                             return (
                               <tr
                                 key={ingDetail.ingredientId}
                                 className="border-t border-gray-100 hover:bg-cream-50/60"
                               >
-                                <td className="px-4 py-2.5 font-medium text-gray-800">
+                                <td className="px-3 py-2.5 font-medium text-gray-800">
                                   {ingDetail.ingredientName}
-                                  <span className="text-xs text-gray-400 ml-1">
-                                    ({ingDetail.spec})
-                                  </span>
                                 </td>
-                                <td className="px-4 py-2.5 text-right">
+                                <td className="px-3 py-2.5 text-right text-xs text-gray-500">
+                                  {ingDetail.purchaseSpecText}
+                                  <div>
+                                    {formatNumber(ingDetail.useUnitPrice, 4)}
+                                    元/{ingDetail.useUnit}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2.5 text-right">
                                   <input
                                     type="number"
-                                    className="w-20 px-2 py-1 border border-gray-200 rounded-md text-right focus:outline-none focus:ring-1 focus:ring-brand-300"
+                                    step="0.1"
+                                    className="w-20 px-2 py-1 border border-gray-200 rounded-md text-right focus:outline-none focus:ring-1 focus:ring-brand-300 text-sm"
                                     value={ingDetail.quantity}
                                     onChange={(e) => {
                                       if (di) {
@@ -365,26 +417,41 @@ export default function DishRecipe() {
                                     }}
                                   />
                                   <span className="text-xs text-gray-500 ml-1">
-                                    {ingDetail.unit}
+                                    {ingDetail.useUnit}
                                   </span>
                                 </td>
-                                <td className="px-4 py-2.5 text-right text-gray-600">
-                                  {formatCurrency(ingDetail.unitPrice)}
+                                <td className="px-3 py-2.5 text-right text-gray-600 text-xs">
+                                  {formatCurrency(ingDetail.effectiveUnitPrice)}
+                                  <div className="text-gray-400">
+                                    {formatNumber(ingDetail.effectiveUnitPrice, 4)}
+                                  </div>
                                 </td>
-                                <td className="px-4 py-2.5 text-right text-gray-600">
-                                  {formatCurrency(ingDetail.effectivePrice)}
+                                <td className="px-3 py-2.5 text-right">
+                                  <div className="flex items-center justify-end gap-1.5">
+                                    <div className="w-12 h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                                      <div
+                                        className="h-full bg-brand-500 rounded-full"
+                                        style={{
+                                          width: `${Math.min(ratio * 100, 100)}%`,
+                                        }}
+                                      />
+                                    </div>
+                                    <span className="text-xs text-gray-500 w-10 text-right">
+                                      {(ratio * 100).toFixed(0)}%
+                                    </span>
+                                  </div>
                                 </td>
-                                <td className="px-4 py-2.5 text-right font-semibold text-brand-600">
+                                <td className="px-3 py-2.5 text-right font-semibold text-brand-600">
                                   {formatCurrency(ingDetail.cost)}
                                 </td>
-                                <td className="px-4 py-2.5 text-center">
+                                <td className="px-3 py-2.5 text-center">
                                   <button
                                     className="p-1 text-gray-400 hover:text-red-500"
                                     onClick={() => {
                                       if (di) removeDishIngredient(di.id);
                                     }}
                                   >
-                                    <Trash2 size={14} />
+                                    <Trash2 size={13} />
                                   </button>
                                 </td>
                               </tr>
